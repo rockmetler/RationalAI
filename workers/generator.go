@@ -169,8 +169,14 @@ func Close() error {
 }
 
 // GenerateModels creates the data models code
+// Now respects entities parameter to generate actual structs
 func GenerateModels(entities any) string {
-	return `package main
+	// Convert entities to template context
+	entityContexts := ConvertToEntityContexts(entities)
+
+	// If no entities provided, fall back to hardcoded Task
+	if len(entityContexts) == 0 {
+		return `package main
 
 import "time"
 
@@ -187,6 +193,22 @@ func (t *Task) Validate() error {
 	return ValidateTask(*t)
 }
 `
+	}
+
+	// Render template with entities
+	ctx := &GeneratorContext{Entities: entityContexts}
+	result, err := RenderTemplate(modelsTemplate, ctx)
+	if err != nil {
+		// Fall back to hardcoded if template fails
+		return `package main
+
+type Task struct {
+	ID string ` + "`json:\"id\"`" + `
+}
+`
+	}
+
+	return result
 }
 
 // GenerateHandlers creates the REST handler code
