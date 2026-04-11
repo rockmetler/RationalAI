@@ -1,5 +1,7 @@
 package engine
 
+import "strings"
+
 // Request represents a code generation request (post-LLM)
 type Request struct {
 	ID           string
@@ -106,10 +108,20 @@ func (r *Request) AddEndpoint(method, path, accepts, returns string) *Endpoint {
 // GET /tasks/{id} -> GetTask
 // PATCH /tasks/{id} -> UpdateTask
 // DELETE /tasks/{id} -> DeleteTask
+// GET /tasks/search -> SearchTasks
 func endpointName(method, path string) string {
 	switch {
 	case method == "GET" && path == "/tasks":
 		return "ListTasks"
+	case method == "GET" && path == "/tasks/{id}":
+		return "GetTask"
+	case method == "GET" && strings.Contains(path, "/tasks/"):
+		// Extract the resource name from path like /tasks/search -> Search
+		parts := strings.Split(strings.TrimPrefix(path, "/tasks/"), "/")
+		if len(parts) > 0 && parts[0] != "" && parts[0] != "{id}" {
+			return "Search" + capitalizeFirst(parts[0]) + "Tasks"
+		}
+		return "GetTask"
 	case method == "GET":
 		return "GetTask"
 	case method == "POST":
@@ -120,6 +132,14 @@ func endpointName(method, path string) string {
 		return "DeleteTask"
 	}
 	return "Handle" + method
+}
+
+// capitalizeFirst capitalizes the first letter of a string
+func capitalizeFirst(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // Validate checks if the request is valid

@@ -1,0 +1,16 @@
+{
+  "go.lintOnSave": "package",
+  "go.lintTool": "golangci-lint",
+  "go.exclusionPattern": "**/patterns/**",
+  "gopls": {
+    "ui.diagnostic.staticcheck": true
+  },
+  "[go]": {
+    "editor.formatOnSave": true,
+    "editor.defaultFormatter": "golang.go"
+  },
+  "files.exclude": {
+    "patterns/**/*.go": true,
+    "patterns/**/*.ts": true
+  }
+}

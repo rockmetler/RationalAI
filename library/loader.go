@@ -45,12 +45,21 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 			filename := file.Name()
 			filePath := filepath.Join(langPath, filename)
 
-			// Extract pattern name from filename (remove extension)
-			parts := strings.SplitN(filename, ".", 2)
-			if len(parts) < 2 {
-				continue // Skip files without extension
+			// Skip non-template files (patterns should be .tmpl or other recognized formats)
+			if !strings.HasSuffix(filename, ".tmpl") &&
+			   !strings.HasSuffix(filename, ".sql") {
+				continue
 			}
-			patternName := parts[0]
+
+			// Extract pattern name from filename (remove .tmpl or .ext)
+			// Check longer extensions first to handle .go.tmpl, .ts.tmpl, etc.
+			patternName := filename
+			for _, ext := range []string{".go.tmpl", ".ts.tmpl", ".py.tmpl", ".tmpl", ".sql"} {
+				if strings.HasSuffix(patternName, ext) {
+					patternName = strings.TrimSuffix(patternName, ext)
+					break
+				}
+			}
 
 			// Read file content
 			content, err := os.ReadFile(filePath)

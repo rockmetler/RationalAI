@@ -138,7 +138,7 @@ func (o *Orchestrator) generateFiles(req *Request) error {
 		"main.go":          workers.GenerateMain(),
 		"handlers.go":      workers.GenerateHandlers(req.Endpoints),
 		"models.go":        workers.GenerateModels(req.Entities),
-		"validators.go":    workers.GenerateValidators(),
+		"validators.go":    workers.GenerateValidators(req.Entities),
 		"errors.go":        workers.GenerateErrors(),
 		"handlers_test.go": workers.GenerateTests(),
 		"schema.sql":       workers.GenerateSchema(req.Entities),
@@ -172,7 +172,9 @@ func (o *Orchestrator) verify() error {
 	// go build
 	cmd = exec.Command("go", "build", "-o", "task_api", ".")
 	cmd.Dir = o.ProjectPath
-	if err := cmd.Run(); err != nil {
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  Build error output:\n%s\n", string(output))
 		return fmt.Errorf("go build failed: %w", err)
 	}
 	o.logf("  ✓ go build succeeded\n")
@@ -180,8 +182,9 @@ func (o *Orchestrator) verify() error {
 	// go test
 	cmd = exec.Command("go", "test", "-v", "./...")
 	cmd.Dir = o.ProjectPath
-	output, err := cmd.CombinedOutput()
+	output, err = cmd.CombinedOutput()
 	if err != nil {
+		o.logf("  Test output:\n%s\n", string(output))
 		return fmt.Errorf("go test failed: %w", err)
 	}
 	o.logf("  ✓ go test passed (%d bytes output)\n", len(output))
@@ -705,7 +708,7 @@ func (o *Orchestrator) generateFile(filename string, req *Request) (string, erro
 	case "main.go":
 		return workers.GenerateMain(), nil
 	case "validators.go":
-		return workers.GenerateValidators(), nil
+		return workers.GenerateValidators(req.Entities), nil
 	case "errors.go":
 		return workers.GenerateErrors(), nil
 	default:
