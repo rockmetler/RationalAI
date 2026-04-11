@@ -45,7 +45,7 @@ type EndpointContext struct {
 }
 
 // NewGeneratorContext creates a context from entities and endpoints
-func NewGeneratorContext(entities interface{}, endpoints interface{}, dbName string) *GeneratorContext {
+func NewGeneratorContext(entities any, endpoints any, dbName string) *GeneratorContext {
 	ctx := &GeneratorContext{
 		DatabaseName: dbName,
 		Entities:     make([]*EntityContext, 0),
@@ -82,7 +82,7 @@ func (g *Generator) RegisterTemplate(name, content string) error {
 }
 
 // Execute executes a template with the given data
-func (g *Generator) Execute(templateName string, data interface{}) (string, error) {
+func (g *Generator) Execute(templateName string, data any) (string, error) {
 	tmplContent, ok := g.templates[templateName]
 	if !ok {
 		return "", fmt.Errorf("template not found: %s", templateName)
@@ -101,9 +101,35 @@ func (g *Generator) Execute(templateName string, data interface{}) (string, erro
 	return buf.String(), nil
 }
 
+// toTitle converts a string to title case
+func toTitle(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	runes := []rune(s)
+	runes[0] = toUpperRune(runes[0])
+	for i := 1; i < len(runes); i++ {
+		if isSpace(runes[i-1]) {
+			runes[i] = toUpperRune(runes[i])
+		}
+	}
+	return string(runes)
+}
+
+func toUpperRune(r rune) rune {
+	if r >= 'a' && r <= 'z' {
+		return r - 32
+	}
+	return r
+}
+
+func isSpace(r rune) bool {
+	return r == ' ' || r == '\t' || r == '\n' || r == '\r'
+}
+
 // funcMap provides template functions
 var funcMap = template.FuncMap{
-	"ToTitle": strings.Title,
+	"ToTitle": toTitle,
 	"toLower": strings.ToLower,
 	"toUpper": strings.ToUpper,
 }
@@ -143,7 +169,7 @@ func Close() error {
 }
 
 // GenerateModels creates the data models code
-func GenerateModels(entities interface{}) string {
+func GenerateModels(entities any) string {
 	return `package main
 
 import "time"
@@ -164,7 +190,7 @@ func (t *Task) Validate() error {
 }
 
 // GenerateHandlers creates the REST handler code
-func GenerateHandlers(endpoints interface{}) string {
+func GenerateHandlers(endpoints any) string {
 	code := `package main
 
 import (
@@ -312,86 +338,14 @@ var (
 `
 }
 
-// GenerateMain creates the main entry point with consolidated handlers
+// GenerateMain creates the main entry point only
 func GenerateMain() string {
 	return `package main
 
 import (
-	"encoding/json"
 	"log"
 	"net/http"
-	"strings"
 )
-
-func handleTasks(w http.ResponseWriter, r *http.Request) {
-	// Route based on method and path
-	path := strings.TrimSuffix(r.URL.Path, "/")
-
-	switch r.Method {
-	case "GET":
-		if path == "/tasks" {
-			handleListTasks(w, r)
-		} else if strings.HasPrefix(path, "/tasks/") {
-			handleGetTask(w, r)
-		} else {
-			http.Error(w, "Not found", http.StatusNotFound)
-		}
-	case "POST":
-		handleCreateTask(w, r)
-	case "PATCH":
-		if strings.HasPrefix(path, "/tasks/") {
-			handleUpdateTask(w, r)
-		} else {
-			http.Error(w, "Not found", http.StatusNotFound)
-		}
-	case "DELETE":
-		if strings.HasPrefix(path, "/tasks/") {
-			handleDeleteTask(w, r)
-		} else {
-			http.Error(w, "Not found", http.StatusNotFound)
-		}
-	default:
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func handleListTasks(w http.ResponseWriter, r *http.Request) {
-	log.Printf("GET /tasks")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode([]map[string]interface{}{})
-}
-
-func handleCreateTask(w http.ResponseWriter, r *http.Request) {
-	log.Printf("POST /tasks")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"id": "new-task-id"})
-}
-
-func handleGetTask(w http.ResponseWriter, r *http.Request) {
-	log.Printf("GET /tasks/{id}")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"id": "task-id", "title": "Sample Task"})
-}
-
-func handleUpdateTask(w http.ResponseWriter, r *http.Request) {
-	log.Printf("PATCH /tasks/{id}")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"id": "task-id", "status": "updated"})
-}
-
-func handleDeleteTask(w http.ResponseWriter, r *http.Request) {
-	log.Printf("DELETE /tasks/{id}")
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func setupRoutes() {
-	http.HandleFunc("/tasks", handleTasks)
-	http.HandleFunc("/tasks/", handleTasks)
-}
 
 func main() {
 	setupRoutes()

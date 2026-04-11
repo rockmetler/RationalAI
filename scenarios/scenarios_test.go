@@ -1,4 +1,4 @@
-package main
+package scenarios
 
 import (
 	"fmt"
@@ -18,7 +18,7 @@ func TestScenario_HelloWorld(t *testing.T) {
 	knowledge.AddRule(&kb.Rule{
 		ID:       "hello_world_fn",
 		Pattern:  "hello_world",
-		Template: `package main
+		Template: `package scenarios
 
 import "fmt"
 
@@ -83,7 +83,7 @@ func TestScenario_FizzBuzz(t *testing.T) {
 	knowledge.AddRule(&kb.Rule{
 		ID:       "fizzbuzz_fn",
 		Pattern:  "fizzbuzz",
-		Template: `package main
+		Template: `package scenarios
 
 import (
 	"fmt"
