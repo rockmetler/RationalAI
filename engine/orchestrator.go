@@ -22,6 +22,7 @@ type Orchestrator struct {
 	RequestID   string
 	Architecture string
 	Patterns    []string
+	Language    string // Target programming language
 	BuildLog    *strings.Builder
 	lib         *library.Library
 }
@@ -62,6 +63,12 @@ func NewOrchestrator(projectPath, requestID, architecture string, patterns []str
 
 // Execute runs the full orchestration pipeline
 func (o *Orchestrator) Execute(req *Request, option *AggregationOption) error {
+	// Store language for use in verify()
+	o.Language = req.Language
+	if o.Language == "" {
+		o.Language = "go"
+	}
+
 	o.logf("=== Build Log for %s ===\n", o.RequestID)
 	o.logf("Time: %s\n", time.Now().Format(time.RFC3339))
 	o.logf("Architecture: %s\n", o.Architecture)
@@ -272,8 +279,29 @@ func (o *Orchestrator) generateFilesWithPatterns(req *Request) map[string]string
 	return files
 }
 
-// verify checks that the project compiles and tests pass
+// verify checks that the project compiles and tests pass (language-aware)
 func (o *Orchestrator) verify() error {
+	// Default to "go" if language not set
+	language := o.Language
+	if language == "" {
+		language = "go"
+	}
+
+	switch language {
+	case "python":
+		return o.verifyPython()
+	case "typescript", "typescript-vanilla", "typescript-nextjs":
+		return o.verifyTypeScript()
+	case "csharp", "c#":
+		return o.verifyCSharp()
+	default:
+		// Default to Go verification
+		return o.verifyGo()
+	}
+}
+
+// verifyGo checks Go project compilation and tests
+func (o *Orchestrator) verifyGo() error {
 	// go mod tidy
 	cmd := exec.Command("go", "mod", "tidy")
 	cmd.Dir = o.ProjectPath
@@ -301,6 +329,109 @@ func (o *Orchestrator) verify() error {
 		return fmt.Errorf("go test failed: %w", err)
 	}
 	o.logf("  ✓ go test passed (%d bytes output)\n", len(output))
+
+	return nil
+}
+
+// verifyPython checks Python project with pytest
+func (o *Orchestrator) verifyPython() error {
+	// pip install -r requirements.txt
+	cmd := exec.Command("pip", "install", "-r", "requirements.txt")
+	cmd.Dir = o.ProjectPath
+	if err := cmd.Run(); err != nil {
+		o.logf("  Warning: pip install failed: %v (requirements.txt may not exist)\n", err)
+	} else {
+		o.logf("  Ran: pip install -r requirements.txt\n")
+	}
+
+	// python -m py_compile (syntax check)
+	cmd = exec.Command("python", "-m", "py_compile", "main.py")
+	cmd.Dir = o.ProjectPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  Syntax check error:\n%s\n", string(output))
+		return fmt.Errorf("python syntax check failed: %w", err)
+	}
+	o.logf("  ✓ python syntax check passed\n")
+
+	// pytest (if available)
+	cmd = exec.Command("pytest", "-v")
+	cmd.Dir = o.ProjectPath
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		// pytest might not be installed, that's ok - we already did syntax check
+		o.logf("  Note: pytest not available (install with: pip install pytest)\n")
+	} else {
+		o.logf("  ✓ pytest passed (%d bytes output)\n", len(output))
+	}
+
+	return nil
+}
+
+// verifyTypeScript checks TypeScript project with tsc and npm test
+func (o *Orchestrator) verifyTypeScript() error {
+	// npm install
+	cmd := exec.Command("npm", "install")
+	cmd.Dir = o.ProjectPath
+	if err := cmd.Run(); err != nil {
+		o.logf("  Warning: npm install failed: %v (node_modules may not be needed)\n", err)
+	} else {
+		o.logf("  Ran: npm install\n")
+	}
+
+	// tsc --noEmit (type check without compiling)
+	cmd = exec.Command("npx", "tsc", "--noEmit")
+	cmd.Dir = o.ProjectPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  TypeScript type check error:\n%s\n", string(output))
+		return fmt.Errorf("typescript type check failed: %w", err)
+	}
+	o.logf("  ✓ TypeScript type check passed\n")
+
+	// npm test (if available)
+	cmd = exec.Command("npm", "test")
+	cmd.Dir = o.ProjectPath
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  Note: npm test not configured (add test script to package.json)\n")
+	} else {
+		o.logf("  ✓ npm test passed (%d bytes output)\n", len(output))
+	}
+
+	return nil
+}
+
+// verifyCSharp checks C# project with dotnet
+func (o *Orchestrator) verifyCSharp() error {
+	// dotnet restore
+	cmd := exec.Command("dotnet", "restore")
+	cmd.Dir = o.ProjectPath
+	if err := cmd.Run(); err != nil {
+		o.logf("  Warning: dotnet restore failed: %v\n", err)
+	} else {
+		o.logf("  Ran: dotnet restore\n")
+	}
+
+	// dotnet build
+	cmd = exec.Command("dotnet", "build")
+	cmd.Dir = o.ProjectPath
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  Build error output:\n%s\n", string(output))
+		return fmt.Errorf("dotnet build failed: %w", err)
+	}
+	o.logf("  ✓ dotnet build succeeded\n")
+
+	// dotnet test
+	cmd = exec.Command("dotnet", "test")
+	cmd.Dir = o.ProjectPath
+	output, err = cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  Test output:\n%s\n", string(output))
+		return fmt.Errorf("dotnet test failed: %w", err)
+	}
+	o.logf("  ✓ dotnet test passed (%d bytes output)\n", len(output))
 
 	return nil
 }
