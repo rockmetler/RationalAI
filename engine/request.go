@@ -136,3 +136,120 @@ func (r *Request) Validate() error {
 	}
 	return nil
 }
+
+// Clone creates a deep copy of the Request
+func (r *Request) Clone() *Request {
+	cloned := &Request{
+		ID:        r.ID,
+		Intent:    r.Intent,
+		Domain:    r.Domain,
+		Entities:  make([]*Entity, len(r.Entities)),
+		Endpoints: make([]*Endpoint, len(r.Endpoints)),
+		Constraints: &Constraints{
+			Hard: append([]string{}, r.Constraints.Hard...),
+			Soft: append([]string{}, r.Constraints.Soft...),
+		},
+		Preferences: &Preferences{
+			Efficiency:  r.Preferences.Efficiency,
+			Readability: r.Preferences.Readability,
+		},
+	}
+
+	// Clone entities
+	for i, e := range r.Entities {
+		cloned.Entities[i] = &Entity{
+			Name:   e.Name,
+			Fields: make([]*Field, len(e.Fields)),
+		}
+		for j, f := range e.Fields {
+			cloned.Entities[i].Fields[j] = &Field{
+				Name:     f.Name,
+				Type:     f.Type,
+				Required: f.Required,
+			}
+		}
+	}
+
+	// Clone endpoints
+	for i, ep := range r.Endpoints {
+		cloned.Endpoints[i] = &Endpoint{
+			Name:    ep.Name,
+			Method:  ep.Method,
+			Path:    ep.Path,
+			Accepts: ep.Accepts,
+			Returns: ep.Returns,
+		}
+	}
+
+	return cloned
+}
+
+// GetEntity finds an entity by name
+func (r *Request) GetEntity(name string) *Entity {
+	for _, e := range r.Entities {
+		if e.Name == name {
+			return e
+		}
+	}
+	return nil
+}
+
+// RemoveEntity removes an entity by name
+func (r *Request) RemoveEntity(name string) {
+	for i, e := range r.Entities {
+		if e.Name == name {
+			r.Entities = append(r.Entities[:i], r.Entities[i+1:]...)
+			return
+		}
+	}
+}
+
+// GetEndpoint finds an endpoint by path
+func (r *Request) GetEndpoint(path string) *Endpoint {
+	for _, ep := range r.Endpoints {
+		if ep.Path == path {
+			return ep
+		}
+	}
+	return nil
+}
+
+// RemoveEndpoint removes an endpoint by path
+func (r *Request) RemoveEndpoint(path string) {
+	for i, ep := range r.Endpoints {
+		if ep.Path == path {
+			r.Endpoints = append(r.Endpoints[:i], r.Endpoints[i+1:]...)
+			return
+		}
+	}
+}
+
+// RemoveField removes a field from an entity
+func (e *Entity) RemoveField(name string) {
+	for i, f := range e.Fields {
+		if f.Name == name {
+			e.Fields = append(e.Fields[:i], e.Fields[i+1:]...)
+			return
+		}
+	}
+}
+
+// ModifyField replaces a field with a new one (same name)
+func (e *Entity) ModifyField(oldName string, newField *Field) {
+	for i, f := range e.Fields {
+		if f.Name == oldName {
+			e.Fields[i] = newField
+			return
+		}
+	}
+}
+
+// GetField finds a field by name
+func (e *Entity) GetField(name string) *Field {
+	for _, f := range e.Fields {
+		if f.Name == name {
+			return f
+		}
+	}
+	return nil
+}

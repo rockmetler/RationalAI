@@ -250,13 +250,46 @@ engine/
 
 ---
 
+### Phase 7.5: Semantic Edit Loop (CRITICAL)
+
+**Goal:** Enable users to iteratively refine generated code through natural language prompts while preserving manual edits.
+
+**Why:** MVP generates complete code, but users can't make changes without losing work on regeneration. This phase enables the development loop.
+
+**Architecture:**
+- Request schema as lingua franca (code ↔ Request bidirectional)
+- Analyzer: reverse-engineer code → Request (via library pattern matching)
+- LLM Intent Mapper: natural language → RequestDelta
+- Smart Regenerator: selective file regeneration + merge strategy
+
+**Tasks:**
+- [ ] RequestDelta schema
+- [ ] Snippet Matcher (code block → matching snippet)
+- [ ] Parameter Extractor (snippet substitution extraction)
+- [ ] Semantic Reconstructor (Request extraction from code)
+- [ ] Edit Detector (user changes vs generated)
+- [ ] LLM Intent Mapper (intent → RequestDelta)
+- [ ] Request Merge logic
+- [ ] Smart Regenerator (affected file detection + merge)
+- [ ] CLI integration ("edit" command)
+
+**Deliverable:** Full semantic edit loop with E2E tests
+
+**Success Criteria:**
+- [ ] Analyzer reconstructs original Request with 100% accuracy
+- [ ] Edit detection 95%+ accurate
+- [ ] LLM mapper converts intents to RequestDeltas (10/10 test cases)
+- [ ] E2E: generate → edit → prompt → regenerate → user edits preserved
+
+---
+
 ### Phase 10: Advanced Features (FUTURE)
 
 - [ ] Constraint solver (SMT-based scoring)
 - [ ] Pattern composition (REST + Auth + Cache)
 - [ ] Multi-language support
-- [ ] Incremental generation
 - [ ] User feedback loop
+- [ ] Pattern versioning & migration
 
 ---
 
