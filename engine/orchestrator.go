@@ -2,9 +2,13 @@ package engine
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -277,6 +281,447 @@ func (o *Orchestrator) commitGit(message string) error {
 
 	o.logf("  Committed: %s\n", message)
 	return nil
+}
+
+// DetermineAffectedFiles identifies which generated files need regeneration
+// based on changes between old and new Request.
+// Returns sorted list of affected filenames (handlers.go, models.go, schema.sql, etc.)
+func (o *Orchestrator) DetermineAffectedFiles(oldReq, newReq *Request) []string {
+	affected := make(map[string]bool)
+
+	// Check entity changes (add/remove/modify)
+	for _, newEntity := range newReq.Entities {
+		oldEntity := oldReq.GetEntity(newEntity.Name)
+		if oldEntity == nil {
+			// New entity - affects models, handlers, schema
+			affected["models.go"] = true
+			affected["handlers.go"] = true
+			affected["schema.sql"] = true
+			continue
+		}
+
+		// Check if entity changed (fields added/removed/modified)
+		if !entitiesEqual(oldEntity, newEntity) {
+			affected["models.go"] = true
+			affected["handlers.go"] = true
+			affected["schema.sql"] = true
+		}
+	}
+
+	// Check entity removals
+	for _, oldEntity := range oldReq.Entities {
+		if newReq.GetEntity(oldEntity.Name) == nil {
+			affected["models.go"] = true
+			affected["handlers.go"] = true
+			affected["schema.sql"] = true
+		}
+	}
+
+	// Build maps of endpoints by method+path key
+	oldEndpoints := endpointsByKey(oldReq.Endpoints)
+	newEndpoints := endpointsByKey(newReq.Endpoints)
+
+	// Check endpoint changes (add/remove/modify)
+	for key, newEp := range newEndpoints {
+		oldEp, exists := oldEndpoints[key]
+		if !exists {
+			// New endpoint - affects handlers
+			affected["handlers.go"] = true
+			continue
+		}
+
+		if !endpointsEqual(oldEp, newEp) {
+			affected["handlers.go"] = true
+		}
+	}
+
+	// Check endpoint removals
+	for key := range oldEndpoints {
+		if _, exists := newEndpoints[key]; !exists {
+			affected["handlers.go"] = true
+		}
+	}
+
+	// Convert map to sorted list
+	result := make([]string, 0, len(affected))
+	for file := range affected {
+		result = append(result, file)
+	}
+	sort.Strings(result)
+	return result
+}
+
+// endpointsByKey creates a map of endpoints by method+path key
+func endpointsByKey(endpoints []*Endpoint) map[string]*Endpoint {
+	m := make(map[string]*Endpoint)
+	for _, ep := range endpoints {
+		key := ep.Method + " " + ep.Path
+		m[key] = ep
+	}
+	return m
+}
+
+// entitiesEqual checks if two entities are structurally equal
+func entitiesEqual(a, b *Entity) bool {
+	if a.Name != b.Name || len(a.Fields) != len(b.Fields) {
+		return false
+	}
+	for i, field := range a.Fields {
+		if field.Name != b.Fields[i].Name || field.Type != b.Fields[i].Type {
+			return false
+		}
+	}
+	return true
+}
+
+// endpointsEqual checks if two endpoints are structurally equal
+func endpointsEqual(a, b *Endpoint) bool {
+	return a.Method == b.Method &&
+		a.Path == b.Path &&
+		a.Accepts == b.Accepts &&
+		a.Returns == b.Returns
+}
+
+// MergeEdits performs a 3-way merge to preserve user edits
+// Arguments:
+//   - filename: name of the file being merged (determines merge strategy)
+//   - oldGenerated: the original generated code (before user edits)
+//   - newGenerated: newly generated code (from updated Request)
+//   - userEdited: current file with user modifications
+// Returns merged code, or error if unresolvable conflict.
+func (o *Orchestrator) MergeEdits(filename, oldGenerated, newGenerated, userEdited string) (string, error) {
+	// Handle different file types with type-specific strategies
+	switch {
+	case strings.HasSuffix(filename, ".go"):
+		return o.mergeGoCode(oldGenerated, newGenerated, userEdited)
+	case strings.HasSuffix(filename, ".sql"):
+		// For SQL: if modified, keep user version; otherwise use new
+		if userEdited != oldGenerated {
+			return userEdited, nil
+		}
+		return newGenerated, nil
+	case strings.HasSuffix(filename, ".md"):
+		// For markdown: always keep user version if modified
+		if userEdited != oldGenerated {
+			return userEdited, nil
+		}
+		return newGenerated, nil
+	default:
+		// Default fallback: if user modified, keep their version
+		if userEdited != oldGenerated {
+			return userEdited, nil
+		}
+		return newGenerated, nil
+	}
+}
+
+// mergeGoCode merges Go files by preserving user-edited functions
+// Strategy:
+//   1. Parse all three versions (old, new, user)
+//   2. Extract function signatures from each
+//   3. For each function in new version:
+//      - If user edited it (different from old), use user version
+//      - Otherwise use new version
+//   4. Preserve user-added functions (in user but not in old)
+func (o *Orchestrator) mergeGoCode(oldGen, newGen, userEdit string) (string, error) {
+	fset := token.NewFileSet()
+
+	// Parse all three versions
+	oldAST, err := parser.ParseFile(fset, "old.go", oldGen, parser.ParseComments)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse old generated: %w", err)
+	}
+
+	newAST, err := parser.ParseFile(fset, "new.go", newGen, parser.ParseComments)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse new generated: %w", err)
+	}
+
+	userAST, err := parser.ParseFile(fset, "user.go", userEdit, parser.ParseComments)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse user edited: %w", err)
+	}
+
+	// Extract function signatures from all versions
+	userFuncs := extractFunctionSignatures(userAST)
+	newFuncs := extractFunctionSignatures(newAST)
+	oldFuncs := extractFunctionSignatures(oldAST)
+
+	result := &strings.Builder{}
+
+	// Write package declaration
+	result.WriteString(fmt.Sprintf("package %s\n\n", newAST.Name.Name))
+
+	// Write imports from new version
+	writeImports(result, newAST)
+
+	// Merge functions: preserve user edits by detecting function changes
+	seen := make(map[string]bool)
+	for sig, newFunc := range newFuncs {
+		seen[sig] = true
+		userFunc, userHasFunc := userFuncs[sig]
+		oldFunc, oldHasFunc := oldFuncs[sig]
+
+		if userHasFunc && oldHasFunc {
+			// Function exists in all three versions
+			// Check if user modified it (is it different from old?)
+			if functionModified(oldFunc, userFunc, oldGen, userEdit, fset) {
+				// User edited it, keep their version
+				writeFunctionSource(result, userFunc, userEdit, fset)
+			} else {
+				// Not edited, use new version
+				writeFunctionSource(result, newFunc, newGen, fset)
+			}
+		} else if userHasFunc && !oldHasFunc {
+			// New in both user and new, use new version
+			writeFunctionSource(result, newFunc, newGen, fset)
+		} else {
+			// Not in user, use new
+			writeFunctionSource(result, newFunc, newGen, fset)
+		}
+	}
+
+	// Add any functions user added manually (in user but not in old)
+	for sig, userFunc := range userFuncs {
+		if seen[sig] {
+			continue // Already processed
+		}
+		if _, existedBefore := oldFuncs[sig]; !existedBefore {
+			// User-added function, preserve it
+			writeFunctionSource(result, userFunc, userEdit, fset)
+		}
+	}
+
+	return result.String(), nil
+}
+
+// functionModified checks if a function was edited by comparing old vs user versions
+func functionModified(oldFunc, userFunc *ast.FuncDecl, oldSrc, userSrc string, fset *token.FileSet) bool {
+	if oldFunc == nil || userFunc == nil {
+		return false
+	}
+
+	// Extract source text for both versions
+	oldStart := fset.Position(oldFunc.Pos()).Offset
+	oldEnd := fset.Position(oldFunc.End()).Offset
+	userStart := fset.Position(userFunc.Pos()).Offset
+	userEnd := fset.Position(userFunc.End()).Offset
+
+	// Validate offsets
+	if oldStart < 0 || oldEnd <= oldStart || oldEnd > len(oldSrc) {
+		return false
+	}
+	if userStart < 0 || userEnd <= userStart || userEnd > len(userSrc) {
+		return false
+	}
+
+	oldText := oldSrc[oldStart:oldEnd]
+	userText := userSrc[userStart:userEnd]
+
+	// Compare normalized (ignoring whitespace differences)
+	return normalizeWhitespace(oldText) != normalizeWhitespace(userText)
+}
+
+// normalizeWhitespace removes/normalizes whitespace for comparison
+func normalizeWhitespace(s string) string {
+	// Simple normalization: split by whitespace and rejoin
+	parts := strings.Fields(s)
+	return strings.Join(parts, " ")
+}
+
+// extractFunctionSignatures extracts function signatures from an AST
+// Returns map of signature string -> FuncDecl
+// Signature format: "func Name" or "func (Receiver) Name"
+func extractFunctionSignatures(f *ast.File) map[string]*ast.FuncDecl {
+	sigs := make(map[string]*ast.FuncDecl)
+	if f == nil {
+		return sigs
+	}
+
+	for _, decl := range f.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok {
+			sig := funcSignature(fn)
+			sigs[sig] = fn
+		}
+	}
+	return sigs
+}
+
+// funcSignature generates a unique signature for a function
+// e.g., "func ListTasks" or "func (*TaskHandler) ServeHTTP"
+func funcSignature(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) == 0 {
+		// Standalone function
+		return fmt.Sprintf("func %s", fn.Name.Name)
+	}
+	// Method
+	receiver := typeToString(fn.Recv.List[0].Type)
+	return fmt.Sprintf("func (%s) %s", receiver, fn.Name.Name)
+}
+
+// typeToString converts an AST type expression to a string
+func typeToString(t ast.Expr) string {
+	switch v := t.(type) {
+	case *ast.Ident:
+		return v.Name
+	case *ast.StarExpr:
+		return "*" + typeToString(v.X)
+	case *ast.SelectorExpr:
+		return typeToString(v.X) + "." + v.Sel.Name
+	default:
+		return "unknown"
+	}
+}
+
+// writeImports writes all import declarations from the AST
+func writeImports(w *strings.Builder, f *ast.File) {
+	if f.Imports != nil && len(f.Imports) > 0 {
+		w.WriteString("import (\n")
+		for _, spec := range f.Imports {
+			path := spec.Path.Value
+			if spec.Name != nil {
+				w.WriteString(fmt.Sprintf("\t%s %s\n", spec.Name.Name, path))
+			} else {
+				w.WriteString(fmt.Sprintf("\t%s\n", path))
+			}
+		}
+		w.WriteString(")\n\n")
+	}
+}
+
+// writeFunctionSource writes a function declaration and its body to output
+// Uses source text extraction to preserve exact user formatting
+func writeFunctionSource(w *strings.Builder, fn *ast.FuncDecl, source string, fset *token.FileSet) {
+	if fn == nil {
+		return
+	}
+
+	// Extract source text for this function
+	start := fset.Position(fn.Pos()).Offset
+	end := fset.Position(fn.End()).Offset
+
+	if start >= 0 && end > start && end <= len(source) {
+		w.WriteString(source[start:end])
+		w.WriteString("\n\n")
+	}
+}
+
+// RegenerateWithEdits regenerates code from updated Request while preserving user edits.
+// Arguments:
+//   - oldReq: the original Request that generated the current code
+//   - newReq: the updated Request with semantic changes applied
+//   - userEditedFiles: map of filename -> file contents for files user has modified
+// Returns error if regeneration fails or compilation doesn't succeed.
+func (o *Orchestrator) RegenerateWithEdits(
+	oldReq, newReq *Request,
+	userEditedFiles map[string]string,
+) error {
+	o.logf("=== Regenerate with Edit Preservation ===\n")
+
+	// Step 1: Load old generated files from git
+	o.logf("Step 1: Load old generated files\n")
+	oldGenerated := make(map[string]string)
+	for _, filename := range []string{"models.go", "handlers.go", "schema.sql", "main.go"} {
+		content, err := o.loadGeneratedFile(filename)
+		if err != nil {
+			o.logf("  Warning: Could not load %s: %v\n", filename, err)
+			oldGenerated[filename] = ""
+		} else {
+			oldGenerated[filename] = content
+			o.logf("  Loaded: %s\n", filename)
+		}
+	}
+
+	// Step 2: Determine affected files
+	o.logf("Step 2: Determine affected files\n")
+	affected := o.DetermineAffectedFiles(oldReq, newReq)
+	o.logf("  Affected: %v\n", affected)
+
+	// Step 3: Regenerate and merge affected files
+	o.logf("Step 3: Regenerate and merge affected files\n")
+	for _, filename := range affected {
+		o.logf("  Processing %s...\n", filename)
+
+		// Regenerate new version
+		newContent, err := o.generateFile(filename, newReq)
+		if err != nil {
+			return fmt.Errorf("failed to regenerate %s: %w", filename, err)
+		}
+
+		// Check if user edited this file
+		userContent, wasEdited := userEditedFiles[filename]
+
+		var finalContent string
+		if wasEdited {
+			// Merge: preserve user edits
+			oldContent := oldGenerated[filename]
+			merged, err := o.MergeEdits(filename, oldContent, newContent, userContent)
+			if err != nil {
+				return fmt.Errorf("merge conflict in %s: %w", filename, err)
+			}
+			finalContent = merged
+			o.logf("    ✓ Merged (preserved user edits)\n")
+		} else {
+			// File not edited, use new version
+			finalContent = newContent
+			o.logf("    ✓ Regenerated\n")
+		}
+
+		// Write to disk
+		path := filepath.Join(o.ProjectPath, filename)
+		if err := os.WriteFile(path, []byte(finalContent), 0644); err != nil {
+			return fmt.Errorf("failed to write %s: %w", filename, err)
+		}
+	}
+
+	// Step 4: Verify compilation
+	o.logf("Step 4: Verify compilation\n")
+	if err := o.verify(); err != nil {
+		return fmt.Errorf("compilation failed after merge: %w", err)
+	}
+	o.logf("✓ Compilation successful\n")
+
+	// Step 5: Commit changes
+	o.logf("Step 5: Commit changes\n")
+	if err := o.commitGit(fmt.Sprintf("Edit: %s", newReq.Intent)); err != nil {
+		return fmt.Errorf("commit failed: %w", err)
+	}
+	o.logf("✓ Changes committed\n")
+
+	return nil
+}
+
+// generateFile generates a single file from the Request
+// Delegates to existing generator workers
+func (o *Orchestrator) generateFile(filename string, req *Request) (string, error) {
+	switch filename {
+	case "models.go":
+		return workers.GenerateModels(req.Entities), nil
+	case "handlers.go":
+		return workers.GenerateHandlers(req.Endpoints), nil
+	case "schema.sql":
+		return workers.GenerateSchema(), nil
+	case "main.go":
+		return workers.GenerateMain(), nil
+	case "validators.go":
+		return workers.GenerateValidators(), nil
+	case "errors.go":
+		return workers.GenerateErrors(), nil
+	default:
+		return "", fmt.Errorf("unknown file: %s", filename)
+	}
+}
+
+// loadGeneratedFile loads the last-generated version from git history
+// Uses 'git show HEAD:filename' to get the file at the current commit
+func (o *Orchestrator) loadGeneratedFile(filename string) (string, error) {
+	cmd := exec.Command("git", "show", fmt.Sprintf("HEAD:%s", filename))
+	cmd.Dir = o.ProjectPath
+	output, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to load %s from git: %w", filename, err)
+	}
+	return string(output), nil
 }
 
 // resolveDependencies orders patterns by their dependencies

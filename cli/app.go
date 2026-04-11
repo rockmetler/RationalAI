@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"codegen/engine"
+	"codegen/engine/analyzer"
 	"codegen/library"
 )
 
@@ -132,6 +133,182 @@ func (a *App) Run() error {
 	a.UI.Summary(projectPath, selectedOpt.Files, duration, 6)
 
 	return nil
+}
+
+// RunEdit runs the semantic edit loop workflow
+// Takes a project path and user intent, applies semantic changes and regenerates code
+func (a *App) RunEdit(projectPath, userIntent string) error {
+	a.UI.Header("RationalAI - Semantic Edit Loop")
+
+	// Step 1: Analyze current project
+	a.UI.Section("Step 1: Analyzing Current Project")
+	currentReq, editedFiles, err := a.analyzeProject(projectPath)
+	if err != nil {
+		a.UI.Error(fmt.Sprintf("Project analysis failed: %v", err))
+		return err
+	}
+	a.UI.Success(fmt.Sprintf("Reconstructed Request: %d entities, %d endpoints",
+		len(currentReq.Entities), len(currentReq.Endpoints)))
+
+	// Step 2: Map intent to delta
+	a.UI.Section("Step 2: Mapping Intent to Semantic Changes")
+	fmt.Printf("User Intent: %s\n\n", userIntent)
+
+	mapper := engine.NewIntentMapper()
+	delta, err := mapper.MapIntent(userIntent, currentReq)
+	if err != nil {
+		a.UI.Error(fmt.Sprintf("Intent mapping failed: %v", err))
+		return err
+	}
+	a.UI.Success(fmt.Sprintf("Generated RequestDelta: %d entity changes, %d endpoint changes",
+		len(delta.EntityDeltas), len(delta.EndpointDeltas)))
+
+	// Step 3: Apply delta
+	a.UI.Section("Step 3: Applying Semantic Changes")
+	newReq, err := currentReq.ApplyDelta(delta)
+	if err != nil {
+		a.UI.Error(fmt.Sprintf("Failed to apply delta: %v", err))
+		return err
+	}
+	a.UI.Success("Delta applied successfully")
+
+	// Step 4: Show preview and confirm
+	a.UI.Section("Step 4: Preview Changes")
+	a.showChangeSummary(currentReq, newReq)
+
+	if !a.UI.Confirm("Proceed with regeneration?") {
+		fmt.Println("Edit cancelled.")
+		return nil
+	}
+
+	// Step 5: Regenerate with edit preservation
+	a.UI.Section("Step 5: Regenerating Code")
+
+	start := time.Now()
+	orch := engine.NewOrchestrator(projectPath, newReq.ID, "REST", []string{})
+
+	if err := orch.RegenerateWithEdits(currentReq, newReq, editedFiles); err != nil {
+		a.UI.Error(fmt.Sprintf("Regeneration failed: %v", err))
+		return err
+	}
+
+	duration := time.Since(start).Seconds()
+
+	// Step 6: Summary
+	a.UI.Section("Step 6: Complete")
+	a.UI.Success(fmt.Sprintf("Project updated in %.2f seconds", duration))
+
+	return nil
+}
+
+// analyzeProject reconstructs the current Request from existing code
+func (a *App) analyzeProject(projectPath string) (*engine.Request, map[string]string, error) {
+	lib := library.New()
+	anal := analyzer.NewAnalyzer(lib)
+
+	editedFiles := make(map[string]string)
+	currentReq := engine.NewRequest(
+		fmt.Sprintf("edit-%d", time.Now().Unix()),
+		"reconstructed",
+		"",
+	)
+
+	// Analyze key files
+	for _, filename := range []string{"models.go", "handlers.go", "schema.sql"} {
+		filePath := filepath.Join(projectPath, filename)
+		content, err := os.ReadFile(filePath)
+		if err != nil {
+			// File doesn't exist, skip
+			continue
+		}
+
+		fileStr := string(content)
+		editedFiles[filename] = fileStr
+
+		// Try to match snippets
+		matches, err := anal.MatchSnippets(fileStr, filename)
+		if err != nil {
+			// Log error but continue
+			fmt.Printf("Warning: Failed to analyze %s: %v\n", filename, err)
+			continue
+		}
+
+		// Extract semantics from matches
+		for _, match := range matches {
+			a.integrateMatchIntoRequest(currentReq, match)
+		}
+	}
+
+	if len(currentReq.Entities) == 0 {
+		return nil, nil, fmt.Errorf("could not reconstruct any entities from code")
+	}
+
+	return currentReq, editedFiles, nil
+}
+
+// integrateMatchIntoRequest incorporates a snippet match into the reconstructed Request
+func (a *App) integrateMatchIntoRequest(req *engine.Request, match *analyzer.SnippetMatch) {
+	// This is a simplified integration - in production, use match.Parameters
+	// to extract entity/endpoint details and add them to req
+	// For now, we rely on Analyzer having sufficient confidence
+
+	// TODO: Parse match.Parameters to reconstruct entities and endpoints
+	// This would involve looking at extracted parameters like:
+	//   - Entity names and field lists
+	//   - Endpoint methods and paths
+	//   - Parameter types
+}
+
+// showChangeSummary displays a summary of how the Request will change
+func (a *App) showChangeSummary(oldReq, newReq *engine.Request) {
+	fmt.Println("\n=== Change Summary ===\n")
+
+	// Entity changes
+	fmt.Println("Entities:")
+	oldEntityMap := make(map[string]*engine.Entity)
+	for _, e := range oldReq.Entities {
+		oldEntityMap[e.Name] = e
+	}
+
+	for _, newEnt := range newReq.Entities {
+		oldEnt := oldEntityMap[newEnt.Name]
+		if oldEnt == nil {
+			fmt.Printf("  + %s (new entity)\n", newEnt.Name)
+			for _, f := range newEnt.Fields {
+				fmt.Printf("      - %s: %s\n", f.Name, f.Type)
+			}
+		} else {
+			// Check for field changes
+			oldFieldMap := make(map[string]*engine.Field)
+			for _, f := range oldEnt.Fields {
+				oldFieldMap[f.Name] = f
+			}
+
+			for _, newField := range newEnt.Fields {
+				if oldFieldMap[newField.Name] == nil {
+					fmt.Printf("  ~ %s\n", newEnt.Name)
+					fmt.Printf("      + %s: %s (new field)\n", newField.Name, newField.Type)
+				}
+			}
+		}
+	}
+
+	// Endpoint changes
+	fmt.Println("\nEndpoints:")
+	oldEpMap := make(map[string]*engine.Endpoint)
+	for _, ep := range oldReq.Endpoints {
+		key := ep.Method + " " + ep.Path
+		oldEpMap[key] = ep
+	}
+
+	for _, newEp := range newReq.Endpoints {
+		key := newEp.Method + " " + newEp.Path
+		if oldEpMap[key] == nil {
+			fmt.Printf("  + %s %s (new endpoint)\n", newEp.Method, newEp.Path)
+		}
+	}
+
+	fmt.Println()
 }
 
 // parseIntent uses LLM if available, falls back to interactive
