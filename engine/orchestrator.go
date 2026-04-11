@@ -269,6 +269,13 @@ func (o *Orchestrator) generateFilesWithPatterns(req *Request) map[string]string
 		o.logf("  Warning: config pattern not available for language %s\n", req.Language)
 	}
 
+	// Generate TypeScript-specific tsconfig.json
+	if req.Language == "typescript" || req.Language == "typescript-vanilla" || req.Language == "typescript-nextjs" {
+		if tsconfig, err := pg.GenerateFromPattern("tsconfig", map[string]any{}); err == nil {
+			files["tsconfig"] = tsconfig
+		}
+	}
+
 	// Generate .gitignore (language-specific)
 	if gitignore, err := pg.GenerateFromPattern("gitignore", map[string]any{}); err == nil {
 		files["gitignore"] = gitignore
@@ -370,19 +377,21 @@ func (o *Orchestrator) verifyPython() error {
 
 // verifyTypeScript checks TypeScript project with tsc and npm test
 func (o *Orchestrator) verifyTypeScript() error {
-	// npm install
+	// npm install - required before using npx
 	cmd := exec.Command("npm", "install")
 	cmd.Dir = o.ProjectPath
-	if err := cmd.Run(); err != nil {
-		o.logf("  Warning: npm install failed: %v (node_modules may not be needed)\n", err)
-	} else {
-		o.logf("  Ran: npm install\n")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		o.logf("  npm install failed: %v\n", err)
+		o.logf("  Output: %s\n", string(output))
+		return fmt.Errorf("npm install failed: %w (npm may not be installed)", err)
 	}
+	o.logf("  Ran: npm install\n")
 
 	// tsc --noEmit (type check without compiling)
 	cmd = exec.Command("npx", "tsc", "--noEmit")
 	cmd.Dir = o.ProjectPath
-	output, err := cmd.CombinedOutput()
+	output, err = cmd.CombinedOutput()
 	if err != nil {
 		o.logf("  TypeScript type check error:\n%s\n", string(output))
 		return fmt.Errorf("typescript type check failed: %w", err)
@@ -1051,9 +1060,9 @@ func (o *Orchestrator) getFilenameForLanguage(filename, language string) string 
 		switch filename {
 		case "schema":
 			return "schema.sql"
-		case "package":
-			return "package.json"
 		case "config":
+			return "package.json"
+		case "tsconfig":
 			return "tsconfig.json"
 		case "gitignore":
 			return ".gitignore"
