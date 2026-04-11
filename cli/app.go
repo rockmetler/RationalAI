@@ -261,7 +261,7 @@ func (a *App) integrateMatchIntoRequest(req *engine.Request, match *analyzer.Sni
 
 // showChangeSummary displays a summary of how the Request will change
 func (a *App) showChangeSummary(oldReq, newReq *engine.Request) {
-	fmt.Println("\n=== Change Summary ===\n")
+	fmt.Println("\n=== Change Summary ===")
 
 	// Entity changes
 	fmt.Println("Entities:")
