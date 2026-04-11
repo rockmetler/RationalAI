@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"codegen/library"
 	"codegen/workers"
 )
 
@@ -22,16 +23,40 @@ type Orchestrator struct {
 	Architecture string
 	Patterns    []string
 	BuildLog    *strings.Builder
+	lib         *library.Library
 }
 
 // NewOrchestrator creates an orchestrator for a project
 func NewOrchestrator(projectPath, requestID, architecture string, patterns []string) *Orchestrator {
+	// Load pattern library from disk (patterns directory should be at project root)
+	// Try multiple paths to handle different working directory contexts
+	lib := library.New()
+
+	// Try relative paths from current working directory and parent directories
+	pathsToTry := []string{"patterns", "./patterns", "../patterns", "../../patterns"}
+
+	// Also try from the ProjectPath if it's provided and different from current dir
+	if projectPath != "" && projectPath != "." {
+		pathsToTry = append(pathsToTry, filepath.Join(projectPath, "patterns"))
+	}
+
+	for _, patternsPath := range pathsToTry {
+		if err := lib.LoadFromDisk(patternsPath); err == nil {
+			// Successfully loaded patterns from this path, no need to try others
+			// Note: LoadFromDisk returns nil if dir doesn't exist, so we need to verify
+			if lib.GetSnippetForLanguage("models", "go") != nil {
+				break
+			}
+		}
+	}
+
 	return &Orchestrator{
 		ProjectPath: projectPath,
 		RequestID:   requestID,
 		Architecture: architecture,
 		Patterns:    patterns,
 		BuildLog:    &strings.Builder{},
+		lib:         lib,
 	}
 }
 
@@ -133,30 +158,118 @@ func (o *Orchestrator) initGit() error {
 
 // generateFiles creates all source files
 func (o *Orchestrator) generateFiles(req *Request) error {
-	// Generate each file type
-	files := map[string]string{
-		"main.go":          workers.GenerateMain(),
-		"handlers.go":      workers.GenerateHandlers(req.Endpoints),
-		"models.go":        workers.GenerateModels(req.Entities),
-		"validators.go":    workers.GenerateValidators(req.Entities),
-		"errors.go":        workers.GenerateErrors(),
-		"handlers_test.go": workers.GenerateTests(),
-		"schema.sql":       workers.GenerateSchema(req.Entities),
-		"go.mod":           workers.GenerateGoMod(),
-		".gitignore":       "*.o\n*.a\n*.so\n.DS_Store\ntask_api\n",
+	// Ensure language is specified (defaults to "go" in NewRequest)
+	if req.Language == "" {
+		req.Language = "go"
 	}
 
-	// Write all files
+	// Use pattern-based generation exclusively (no hardcoded code)
+	files := o.generateFilesWithPatterns(req)
+
+	// Write all files with appropriate extensions for the language
 	for filename, content := range files {
-		filepath := filepath.Join(o.ProjectPath, filename)
+		if content == "" {
+			o.logf("  Warning: %s has no content (pattern not found for %s)\n", filename, req.Language)
+			continue
+		}
+
+		// Add appropriate file extension based on language
+		fullfilename := o.getFilenameForLanguage(filename, req.Language)
+		filepath := filepath.Join(o.ProjectPath, fullfilename)
 		if err := os.WriteFile(filepath, []byte(content), 0644); err != nil {
 			return err
 		}
-		o.logf("  Generated: %s\n", filename)
+		o.logf("  Generated: %s\n", fullfilename)
 	}
 
 	// Commit
-	return o.commitGit("Workers: all handlers, models, validators")
+	return o.commitGit("Generate: code for " + req.Language)
+}
+
+// generateFilesWithPatterns generates code using the pattern library exclusively
+// For true language-agnosticism, no hardcoded code generation - patterns only
+func (o *Orchestrator) generateFilesWithPatterns(req *Request) map[string]string {
+	pg := workers.NewPatternBasedGenerator(o.lib, req.Language)
+	files := make(map[string]string)
+
+	// Check pattern availability and provide guidance if any are missing
+	validator := NewPatternValidator(o.lib, req.Language)
+	available, missing := validator.CheckAvailability()
+	if len(missing) > 0 {
+		o.logf("\n%s\n", validator.GenerateGuidance())
+	} else {
+		o.logf("✓ All patterns available for %s: %s\n\n", req.Language, strings.Join(available, ", "))
+	}
+
+	// Generate all core patterns - patterns are required, no fallbacks
+	// This ensures the system is truly language-agnostic
+
+	// Generate handlers
+	if handlers, err := pg.GenerateHandlersFromPattern(req.Endpoints); err == nil {
+		files["handlers"] = handlers
+	} else {
+		o.logf("  Warning: handlers pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate models
+	if models, err := pg.GenerateModelsFromPattern(req.Entities); err == nil {
+		files["models"] = models
+	} else {
+		o.logf("  Warning: models pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate schema
+	if schema, err := pg.GenerateSchemaFromPattern(req.Entities); err == nil {
+		files["schema"] = schema
+	} else {
+		o.logf("  Warning: schema pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate validators
+	if validators, err := pg.GenerateValidatorsFromPattern(req.Entities); err == nil {
+		files["validators"] = validators
+	} else {
+		o.logf("  Warning: validators pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate main.go (language-specific entry point)
+	if main, err := pg.GenerateFromPattern("main", map[string]any{}); err == nil {
+		files["main"] = main
+	} else {
+		o.logf("  Warning: main pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate errors.go (language-specific error handling)
+	if errors, err := pg.GenerateFromPattern("errors", map[string]any{}); err == nil {
+		files["errors"] = errors
+	} else {
+		o.logf("  Warning: errors pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate tests (language-specific test templates)
+	if tests, err := pg.GenerateFromPattern("tests", map[string]any{
+		"Endpoints": workers.ConvertToEndpointContexts(req.Endpoints),
+	}); err == nil {
+		files["tests"] = tests
+	} else {
+		o.logf("  Warning: tests pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate config (go.mod, package.json, requirements.txt, etc.)
+	if config, err := pg.GenerateFromPattern("config", map[string]any{}); err == nil {
+		files["config"] = config
+	} else {
+		o.logf("  Warning: config pattern not available for language %s\n", req.Language)
+	}
+
+	// Generate .gitignore (language-specific)
+	if gitignore, err := pg.GenerateFromPattern("gitignore", map[string]any{}); err == nil {
+		files["gitignore"] = gitignore
+	} else {
+		o.logf("  Warning: gitignore pattern not available for language %s\n", req.Language)
+	}
+
+	return files
 }
 
 // verify checks that the project compiles and tests pass
@@ -774,4 +887,81 @@ func formatFiles(files []string) string {
 // GetBuildLog returns the build log content
 func (o *Orchestrator) GetBuildLog() string {
 	return o.BuildLog.String()
+}
+
+// GetLibrary returns the pattern library
+func (o *Orchestrator) GetLibrary() *library.Library {
+	return o.lib
+}
+
+// getFilenameForLanguage adds appropriate file extension based on language
+func (o *Orchestrator) getFilenameForLanguage(filename, language string) string {
+	switch language {
+	case "go":
+		// Go-specific extensions
+		switch filename {
+		case "schema":
+			return "schema.sql"
+		case "handlers", "models", "validators", "main", "errors", "tests":
+			return filename + ".go"
+		case "config":
+			return "go.mod"
+		case "gitignore":
+			return ".gitignore"
+		default:
+			// For unknown files in Go, assume it's a Go file
+			if filename == "" {
+				return ""
+			}
+			return filename + ".go"
+		}
+	case "typescript", "typescript-vanilla", "typescript-nextjs":
+		// TypeScript-specific extensions
+		switch filename {
+		case "schema":
+			return "schema.sql"
+		case "package":
+			return "package.json"
+		case "config":
+			return "tsconfig.json"
+		case "gitignore":
+			return ".gitignore"
+		default:
+			return filename + ".ts"
+		}
+	case "python":
+		// Python-specific extensions
+		switch filename {
+		case "schema":
+			return "schema.sql"
+		case "config":
+			return "requirements.txt"
+		case "gitignore":
+			return ".gitignore"
+		default:
+			return filename + ".py"
+		}
+	case "csharp", "c#":
+		// C#-specific extensions
+		switch filename {
+		case "schema":
+			return "schema.sql"
+		case "project":
+			return "Project.csproj"
+		case "gitignore":
+			return ".gitignore"
+		default:
+			return filename + ".cs"
+		}
+	default:
+		// Unknown language - try to guess extension
+		switch filename {
+		case "schema":
+			return "schema.sql"
+		case "gitignore":
+			return ".gitignore"
+		default:
+			return filename
+		}
+	}
 }

@@ -55,6 +55,7 @@ func NewRequest(id, intent, domain string) *Request {
 		ID:        id,
 		Intent:    intent,
 		Domain:    domain,
+		Language:  "go", // Default to Go for backward compatibility; can be overridden for language-agnostic generation
 		Entities:  make([]*Entity, 0),
 		Endpoints: make([]*Endpoint, 0),
 		Constraints: &Constraints{

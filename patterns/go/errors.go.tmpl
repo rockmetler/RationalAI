@@ -1,0 +1,24 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+)
+
+type AppError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Details string `json:"details,omitempty"`
+}
+
+func (e *AppError) Write(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(e.Code)
+	json.NewEncoder(w).Encode(e)
+}
+
+var (
+	ErrNotFound   = &AppError{Code: http.StatusNotFound, Message: "Not found"}
+	ErrBadRequest = &AppError{Code: http.StatusBadRequest, Message: "Bad request"}
+	ErrInternal   = &AppError{Code: http.StatusInternalServerError, Message: "Internal server error"}
+)

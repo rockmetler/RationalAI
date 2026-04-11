@@ -136,14 +136,18 @@ func fieldNameToGoName(name string) string {
 	return toTitle(name)
 }
 
-// funcMap provides template functions
-var funcMap = template.FuncMap{
+// FuncMap provides template functions for code generation
+// Exported so PatternBasedGenerator can use it
+var FuncMap = template.FuncMap{
 	"ToTitle":        toTitle,
 	"toLower":        strings.ToLower,
 	"toUpper":        strings.ToUpper,
 	"fieldTypeToSQL": fieldTypeToSQL,
 	"fieldName":      fieldNameToGoName,
 }
+
+// Deprecated: use FuncMap instead
+var funcMap = FuncMap
 
 // GenerateDbGo creates the database layer code
 func GenerateDbGo(dbName string) string {

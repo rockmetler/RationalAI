@@ -1,0 +1,20 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+{{range .Endpoints}}
+func Test{{.Name}}(t *testing.T) {
+	req := httptest.NewRequest("{{.Method}}", "{{.Path}}", nil)
+	rr := httptest.NewRecorder()
+	handle{{.Name}}(rr, req)
+
+	if status := rr.Code; status != http.StatusOK && status != http.StatusCreated && status != http.StatusNoContent {
+		t.Errorf("handler returned wrong status code: got %v want %v",
+			status, http.StatusOK)
+	}
+}
+{{end}}

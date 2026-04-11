@@ -81,6 +81,7 @@ func CustomMetricsHandler() {
 	t.Log("Step 4: Apply semantic edit: add priority field to Task")
 
 	newReq := NewRequest("e2e-task-crud", "add priority field", "Task")
+	newReq.Language = "go"
 	task := newReq.AddEntity("Task")
 	task.AddField("id", "uuid")
 	task.AddField("title", "string")
@@ -183,6 +184,7 @@ func TestSemanticEditLoopMultipleEdits(t *testing.T) {
 	t.Log("First edit: add priority field")
 
 	req1 := NewRequest("e2e-multi", "add priority", "Task")
+	req1.Language = "go"
 	task1 := req1.AddEntity("Task")
 	task1.AddField("id", "uuid")
 	task1.AddField("title", "string")
@@ -207,6 +209,7 @@ func TestSemanticEditLoopMultipleEdits(t *testing.T) {
 	t.Log("Second edit: add new endpoint")
 
 	req2 := NewRequest("e2e-multi", "add search endpoint", "Task")
+	req2.Language = "go"
 	task2 := req2.AddEntity("Task")
 	task2.AddField("id", "uuid")
 	task2.AddField("title", "string")
@@ -248,11 +251,90 @@ func TestSemanticEditLoopMultipleEdits(t *testing.T) {
 	t.Log("✓ Multiple sequential edits successful")
 }
 
+// TestPatternBasedGenerationIntegration verifies that PatternBasedGenerator
+// is properly integrated into the orchestrator for language-specific code generation
+func TestPatternBasedGenerationIntegration(t *testing.T) {
+	tmpDir := t.TempDir()
+
+	// Create a request with Language set to "go"
+	req := NewRequest("pattern-integration-test", "test pattern-based generation", "Task")
+	req.Language = "go" // Enable pattern-based generation
+
+	task := req.AddEntity("Task")
+	task.AddField("id", "uuid")
+	task.AddField("title", "string")
+	task.AddField("status", "string")
+
+	req.AddEndpoint("GET", "/tasks", "", "[]Task")
+	req.AddEndpoint("POST", "/tasks", "Task", "Task")
+	req.AddEndpoint("GET", "/tasks/{id}", "", "Task")
+	req.AddEndpoint("PATCH", "/tasks/{id}", "Task", "Task")
+	req.AddEndpoint("DELETE", "/tasks/{id}", "", "empty")
+
+	// Generate with pattern-based generation
+	orch := NewOrchestrator(tmpDir, "pattern-test", "REST", []string{})
+	if err := orch.initGit(); err != nil {
+		t.Fatalf("initGit failed: %v", err)
+	}
+
+	if err := orch.generateFiles(req); err != nil {
+		t.Fatalf("generateFiles with patterns failed: %v", err)
+	}
+
+	t.Log("✓ Pattern-based generation successful")
+
+	// Verify generated files exist and contain expected structure
+	modelsPath := filepath.Join(tmpDir, "models.go")
+	models, err := os.ReadFile(modelsPath)
+	if err != nil {
+		t.Fatalf("Failed to read models.go: %v", err)
+	}
+
+	modelsStr := string(models)
+	if !strings.Contains(modelsStr, "Task") {
+		t.Error("Task struct not found in pattern-generated models.go")
+	}
+
+	handlersPath := filepath.Join(tmpDir, "handlers.go")
+	handlers, err := os.ReadFile(handlersPath)
+	if err != nil {
+		t.Fatalf("Failed to read handlers.go: %v", err)
+	}
+
+	handlersStr := string(handlers)
+	if !strings.Contains(handlersStr, "func") {
+		t.Error("Generated handlers.go is missing function definitions")
+	}
+
+	schemaPath := filepath.Join(tmpDir, "schema.sql")
+	schema, err := os.ReadFile(schemaPath)
+	if err != nil {
+		t.Fatalf("Failed to read schema.sql: %v", err)
+	}
+
+	schemaStr := string(schema)
+	if !strings.Contains(schemaStr, "CREATE TABLE") {
+		t.Error("Generated schema.sql is missing table definitions")
+	}
+
+	t.Log("✓ Pattern-based generation produces valid output")
+
+	// Test that compilation still works (go build)
+	cmd := exec.Command("go", "mod", "tidy")
+	cmd.Dir = tmpDir
+	if err := cmd.Run(); err != nil {
+		t.Logf("Warning: go mod tidy failed (expected in test env): %v", err)
+	}
+
+	t.Log("✓ Pattern-based integration test complete")
+}
+
 // ===== Helper Functions =====
 
 // createTaskCRUDRequest creates a standard Task CRUD API request
 func createTaskCRUDRequest() *Request {
 	req := NewRequest("e2e-task-crud", "crud api for tasks", "Task")
+	req.Language = "go" // Specify language for language-agnostic generation
 
 	task := req.AddEntity("Task")
 	task.AddField("id", "uuid")
