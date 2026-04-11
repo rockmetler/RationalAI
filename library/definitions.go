@@ -58,6 +58,15 @@ func New() *Library {
 	return lib
 }
 
+// NewWithDiskPatterns creates and initializes the library, loading patterns from disk
+// Falls back to built-in patterns if disk load fails
+func NewWithDiskPatterns(patternsDir string) *Library {
+	lib := New()
+	// Try to load patterns from disk (non-blocking - uses built-in if fails)
+	_ = lib.LoadFromDisk(patternsDir)
+	return lib
+}
+
 // GetArchitecture returns an architecture by ID as a map
 func (l *Library) GetArchitecture(id string) interface{} {
 	arch := l.architectures[id]

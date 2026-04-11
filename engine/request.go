@@ -2,13 +2,15 @@ package engine
 
 // Request represents a code generation request (post-LLM)
 type Request struct {
-	ID          string
-	Intent      string
-	Domain      string
-	Entities    []*Entity
-	Endpoints   []*Endpoint
-	Constraints *Constraints
-	Preferences *Preferences
+	ID           string
+	Intent       string
+	Domain       string
+	Language     string // e.g., "go", "typescript", "python"
+	Architecture string // e.g., "rest_simple" - determines which patterns to use
+	Entities     []*Entity
+	Endpoints    []*Endpoint
+	Constraints  *Constraints
+	Preferences  *Preferences
 }
 
 // Entity represents a data model
@@ -140,11 +142,13 @@ func (r *Request) Validate() error {
 // Clone creates a deep copy of the Request
 func (r *Request) Clone() *Request {
 	cloned := &Request{
-		ID:        r.ID,
-		Intent:    r.Intent,
-		Domain:    r.Domain,
-		Entities:  make([]*Entity, len(r.Entities)),
-		Endpoints: make([]*Endpoint, len(r.Endpoints)),
+		ID:           r.ID,
+		Intent:       r.Intent,
+		Domain:       r.Domain,
+		Language:     r.Language,
+		Architecture: r.Architecture,
+		Entities:     make([]*Entity, len(r.Entities)),
+		Endpoints:    make([]*Endpoint, len(r.Endpoints)),
 		Constraints: &Constraints{
 			Hard: append([]string{}, r.Constraints.Hard...),
 			Soft: append([]string{}, r.Constraints.Soft...),

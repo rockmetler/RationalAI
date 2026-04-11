@@ -565,3 +565,60 @@ go 1.21
 require github.com/lib/pq v1.10.9
 `
 }
+
+// GenerateWithLibrary generates code using pattern library for specified language
+// Falls back to hardcoded templates if library patterns not found
+func GenerateWithLibrary(lib PatternLibraryProvider, language, patternID string, entities any, endpoints any) (string, error) {
+	// Get pattern snippet for language
+	snippet := lib.GetSnippetForLanguage(patternID, language)
+	if snippet == nil {
+		// Fall back to hardcoded template based on pattern ID
+		return generateFallback(patternID, entities, endpoints)
+	}
+
+	// Prepare context for template
+	entityContexts := ConvertToEntityContexts(entities)
+	endpointContexts := ConvertToEndpointContexts(endpoints)
+
+	ctx := &GeneratorContext{
+		Entities:  entityContexts,
+		Endpoints: endpointContexts,
+	}
+
+	// Render template
+	return RenderTemplate(snippet.Content, ctx)
+}
+
+// PatternLibraryProvider defines the interface for accessing pattern libraries
+type PatternLibraryProvider interface {
+	GetSnippetForLanguage(patternID, language string) *Snippet
+}
+
+// Snippet represents a code template (matches library.Snippet)
+type Snippet struct {
+	ID       string
+	Language string
+	Content  string
+}
+
+// generateFallback returns hardcoded templates for known pattern IDs
+func generateFallback(patternID string, entities any, endpoints any) (string, error) {
+	switch patternID {
+	case "models":
+		return GenerateModels(entities), nil
+	case "handlers":
+		return GenerateHandlers(endpoints), nil
+	case "schema":
+		return GenerateSchema(entities), nil
+	case "validators":
+		return GenerateValidators(), nil
+	case "errors":
+		return GenerateErrors(), nil
+	case "main":
+		return GenerateMain(), nil
+	case "tests":
+		return GenerateTests(), nil
+	default:
+		return "", fmt.Errorf("unknown pattern: %s", patternID)
+	}
+}
