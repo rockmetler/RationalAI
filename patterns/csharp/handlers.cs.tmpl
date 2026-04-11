@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
-namespace {{.ProjectName}}.Controllers
+namespace RestApi.Controllers
 {
     [ApiController]
     [Route("api")]
@@ -14,7 +14,7 @@ namespace {{.ProjectName}}.Controllers
         /// {{if .Accepts}}Accepts: {{.Accepts}}{{end}}
         /// {{if .Returns}}Returns: {{.Returns}}{{end}}
         /// </summary>
-        [Http{{toUpper .Method | title}}("{{.Path}}")]
+        [{{if eq .Method "GET"}}HttpGet{{else if eq .Method "POST"}}HttpPost{{else if eq .Method "PATCH"}}HttpPatch{{else if eq .Method "DELETE"}}HttpDelete{{else if eq .Method "PUT"}}HttpPut{{else}}HttpGet{{end}}("{{.Path}}")]
         public async Task<IActionResult> {{.Name}}()
         {
             try

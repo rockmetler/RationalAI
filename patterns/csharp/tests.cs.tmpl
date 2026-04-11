@@ -1,10 +1,10 @@
 using Xunit;
-using {{.ProjectName}}.Controllers;
-using {{.ProjectName}}.Models;
-using {{.ProjectName}}.Validators;
+using RestApi.Controllers;
+using RestApi.Models;
+using RestApi.Validators;
 using System.Threading.Tasks;
 
-namespace {{.ProjectName}}.Tests
+namespace RestApi.Tests
 {
     public class ApiControllerTests
     {
@@ -36,13 +36,13 @@ namespace {{.ProjectName}}.Tests
         public void Validate{{.Name}}_With_Valid_Data()
         {
             // Arrange
-            var data = new {{.Name}}();
+            var data = new {{.Name}} { };
 
             // Act
-            var (isValid, errors) = Validator.Validate{{.Name}}(data);
+            var isValid = Validator.Validate{{.Name}}(data);
 
             // Assert
-            Assert.NotNull(isValid);
+            Assert.True(isValid);
         }
 
         {{end}}

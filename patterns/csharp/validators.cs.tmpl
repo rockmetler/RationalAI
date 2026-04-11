@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using {{.ProjectName}}.Models;
+using RestApi.Models;
 
-namespace {{.ProjectName}}.Validators
+namespace RestApi.Validators
 {
     public static class Validator
     {
@@ -10,33 +10,18 @@ namespace {{.ProjectName}}.Validators
         /// <summary>
         /// Validate {{.Name}} input
         /// </summary>
-        /// <returns>Validation result with errors</returns>
-        public static (bool IsValid, List<string> Errors) Validate{{.Name}}({{.Name}} data)
+        public static bool Validate{{.Name}}({{.Name}} data)
         {
-            var errors = new List<string>();
-
             if (data == null)
-            {
-                errors.Add("{{.Name}} cannot be null");
-                return (false, errors);
-            }
+                return false;
 
             {{range .Fields}}
             // Validate {{fieldName .Name}} field
-            {{if eq .GoType "string"}}
             if (string.IsNullOrWhiteSpace(data.{{fieldName .Name}}))
-            {
-                errors.Add("{{fieldName .Name}} is required");
-            }
-            {{else}}
-            if (data.{{fieldName .Name}} == null)
-            {
-                errors.Add("{{fieldName .Name}} is required");
-            }
-            {{end}}
+                return false;
 
             {{end}}
-            return (errors.Count == 0, errors);
+            return true;
         }
 
         {{end}}

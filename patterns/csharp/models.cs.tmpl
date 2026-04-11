@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace {{.ProjectName}}.Models
+namespace RestApi.Models
 {
     {{range .Entities}}
     /// <summary>
@@ -13,7 +13,7 @@ namespace {{.ProjectName}}.Models
         /// <summary>
         /// {{fieldName .Name}}
         /// </summary>
-        public {{if eq .GoType "string"}}string{{else if eq .GoType "int"}}int{{else if eq .GoType "float"}}decimal{{else if eq .GoType "date"}}DateTime{{else if eq .GoType "uuid"}}Guid{{else}}object{{end}} {{fieldName .Name}} { get; set; }
+        public string {{fieldName .Name}} { get; set; }
 
         {{end}}
         /// <summary>
