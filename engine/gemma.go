@@ -124,6 +124,9 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 		// Normalize entity names for code generation (singularize and capitalize)
 		g.normalizeEntityNames(req)
 
+		// Compute endpoint names from method and path
+		g.populateEndpointNames(req)
+
 		debugLog("Successfully validated request")
 		return req, nil
 	}
@@ -257,6 +260,94 @@ func getRequestSchema() map[string]interface{} {
 		},
 		"required": []string{"id", "intent", "domain", "entities", "endpoints", "constraints", "preferences"},
 	}
+}
+
+// populateEndpointNames generates endpoint function names from method and path if not already set
+func (g *GemmaParser) populateEndpointNames(req *Request) {
+	for _, endpoint := range req.Endpoints {
+		// If name is already set, skip
+		if endpoint.Name != "" {
+			continue
+		}
+
+		// Generate name from method and path using the same logic as request.go
+		endpoint.Name = g.endpointNameFromMethodPath(endpoint.Method, endpoint.Path)
+	}
+}
+
+// endpointNameFromMethodPath generates a Go function name from HTTP method and path
+// GET /tasks -> ListTasks
+// POST /tasks -> CreateTask
+// GET /tasks/{id} -> GetTask
+// PATCH /tasks/{id} -> UpdateTask
+// DELETE /tasks/{id} -> DeleteTask
+func (g *GemmaParser) endpointNameFromMethodPath(method, path string) string {
+	// Extract resource name from path (e.g., /tasks -> task, /blog-posts -> blog_post)
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 0 {
+		return "Handle" + method
+	}
+
+	resource := parts[0]
+	// Remove {id} or similar path parameters
+	if strings.HasPrefix(resource, "{") {
+		// This is a parameter, use previous part or default
+		if len(parts) > 1 {
+			resource = parts[len(parts)-2]
+		} else {
+			resource = "Item"
+		}
+	}
+
+	// Singularize and capitalize resource name
+	resourceName := g.singularizeAndCapitalize(resource)
+
+	// Generate function name based on method
+	switch method {
+	case "GET":
+		if len(parts) > 1 {
+			// GET /resources/{id} -> GetResource
+			return "Get" + resourceName
+		}
+		// GET /resources -> ListResources
+		return "List" + resourceName + "s"
+	case "POST":
+		return "Create" + resourceName
+	case "PATCH":
+		return "Update" + resourceName
+	case "PUT":
+		return "Replace" + resourceName
+	case "DELETE":
+		return "Delete" + resourceName
+	}
+
+	return "Handle" + method
+}
+
+// singularizeAndCapitalize converts a resource name to singular capitalized form
+func (g *GemmaParser) singularizeAndCapitalize(name string) string {
+	// Convert hyphens and underscores to spaces
+	name = strings.ReplaceAll(name, "-", "_")
+	name = strings.ReplaceAll(name, "_", " ")
+
+	// Remove trailing 's' for plurals
+	if strings.HasSuffix(strings.ToLower(name), "s") && len(name) > 1 {
+		lastChar := name[len(name)-1]
+		// Only remove if it looks like a plural (not possessive or already singular)
+		if lastChar == 's' {
+			name = name[:len(name)-1]
+		}
+	}
+
+	// Capitalize each word
+	parts := strings.Fields(name)
+	for i, part := range parts {
+		if len(part) > 0 {
+			parts[i] = strings.ToUpper(part[:1]) + part[1:]
+		}
+	}
+
+	return strings.Join(parts, "")
 }
 
 // normalizeEntityNames ensures entity names are properly capitalized for code generation
