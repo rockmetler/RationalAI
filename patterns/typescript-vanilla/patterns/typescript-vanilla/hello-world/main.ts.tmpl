@@ -1,0 +1,11 @@
+// {{.Title}} - TypeScript Vanilla Application
+console.log("{{.Title}} loaded");
+
+function greet(name: string): string {
+    return `Hello, ${name}!`;
+}
+
+// Initialize
+document.addEventListener("DOMContentLoaded", () => {
+    console.log(greet("World"));
+});

@@ -1,0 +1,38 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/http"
+)
+
+func main() {
+	// {{.Title}}
+	log.Println("Starting {{.Title}}")
+
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, `
+		<!DOCTYPE html>
+		<html>
+		<head>
+			<title>{{.Title}}</title>
+			<style>
+				body { font-family: sans-serif; text-align: center; margin-top: 50px; }
+				h1 { color: #00ADD8; }
+			</style>
+		</head>
+		<body>
+			<h1>{{.Title}}</h1>
+			<p>{{.Description}}</p>
+		</body>
+		</html>
+		`)
+	})
+
+	port := ":8080"
+	log.Printf("✓ {{.Title}} running on http://localhost%s\n", port)
+	if err := http.ListenAndServe(port, nil); err != nil {
+		log.Fatalf("Server error: %v", err)
+	}
+}

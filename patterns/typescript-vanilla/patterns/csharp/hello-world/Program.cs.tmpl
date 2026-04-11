@@ -1,0 +1,15 @@
+using System;
+
+class Program
+{
+    static void Main()
+    {
+        Console.WriteLine("{{.Title}}");
+        Console.WriteLine("{{.Description}}");
+        
+        string greeting = Greet("World");
+        Console.WriteLine(greeting);
+    }
+
+    static string Greet(string name) => $"Hello, {name}!";
+}

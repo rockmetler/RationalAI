@@ -1,0 +1,54 @@
+import express, { Express, Request, Response } from 'express';
+
+const app: Express = express();
+const port = process.env.PORT || 3000;
+
+app.use(express.json());
+
+// {{.EntityName}} Entity
+interface {{.EntityName}} {
+  id: string;
+  {{range .Fields}}{{.Name}}: {{.GoType}};
+  {{end}}
+}
+
+// In-memory store
+const {{.EntityPlural}}: Map<string, {{.EntityName}}> = new Map();
+
+// GET all
+app.get('/{{.EntityPlural}}', (req: Request, res: Response) => {
+  res.json(Array.from({{.EntityPlural}}.values()));
+});
+
+// POST create
+app.post('/{{.EntityPlural}}', (req: Request, res: Response) => {
+  const id = Date.now().toString();
+  const item: {{.EntityName}} = { id, ...req.body };
+  {{.EntityPlural}}.set(id, item);
+  res.status(201).json(item);
+});
+
+// GET by ID
+app.get('/{{.EntityPlural}}/:id', (req: Request, res: Response) => {
+  const item = {{.EntityPlural}}.get(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  res.json(item);
+});
+
+// PATCH update
+app.patch('/{{.EntityPlural}}/:id', (req: Request, res: Response) => {
+  const item = {{.EntityPlural}}.get(req.params.id);
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  Object.assign(item, req.body);
+  res.json(item);
+});
+
+// DELETE
+app.delete('/{{.EntityPlural}}/:id', (req: Request, res: Response) => {
+  {{.EntityPlural}}.delete(req.params.id);
+  res.status(204).send();
+});
+
+app.listen(port, () => {
+  console.log(`✓ {{.EntityName}} API running on port ${port}`);
+});

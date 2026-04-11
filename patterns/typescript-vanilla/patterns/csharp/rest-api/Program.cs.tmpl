@@ -1,0 +1,54 @@
+using Microsoft.AspNetCore.Builder;
+using System.Collections.Generic;
+using System.Linq;
+
+var builder = WebApplicationBuilder.CreateBuilder(args);
+
+// Add services
+builder.Services.AddControllers();
+
+var app = builder.Build();
+
+app.UseHttpsRedirection();
+app.MapControllers();
+
+// {{.EntityName}} storage
+var {{.EntityPlural}} = new Dictionary<string, {{.EntityName}}>();
+
+// Routes
+app.MapGet("/{{.EntityPlural}}", () => {{.EntityPlural}}.Values)
+    .WithName("List{{.EntityName}}");
+
+app.MapPost("/{{.EntityPlural}}", ({{.EntityName}} item) => {
+    item.Id = Guid.NewGuid().ToString();
+    {{.EntityPlural}}[item.Id] = item;
+    return Results.Created($"/{{.EntityPlural}}/{item.Id}", item);
+})
+    .WithName("Create{{.EntityName}}");
+
+app.MapGet("/{{.EntityPlural}}/{id}", (string id) => 
+    {{.EntityPlural}}.TryGetValue(id, out var item) ? Results.Ok(item) : Results.NotFound())
+    .WithName("Get{{.EntityName}}");
+
+app.MapPatch("/{{.EntityPlural}}/{id}", (string id, {{.EntityName}} updates) => {
+    if (!{{.EntityPlural}}.TryGetValue(id, out var item)) return Results.NotFound();
+    {{range .Fields}}item.{{.Name}} = updates.{{.Name}};
+    {{end}}
+    return Results.Ok(item);
+})
+    .WithName("Update{{.EntityName}}");
+
+app.MapDelete("/{{.EntityPlural}}/{id}", (string id) => {
+    {{.EntityPlural}}.Remove(id);
+    return Results.NoContent();
+})
+    .WithName("Delete{{.EntityName}}");
+
+app.Run("http://localhost:5000");
+
+public class {{.EntityName}}
+{
+    public string Id { get; set; } = "";
+    {{range .Fields}}public {{.CSharpType}} {{.Name}} { get; set; }
+    {{end}}
+}

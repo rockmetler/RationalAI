@@ -1,0 +1,114 @@
+package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+	"sync"
+)
+
+// {{.EntityName}} represents a {{.EntityNameLower}} entity
+type {{.EntityName}} struct {
+	ID string `json:"id"`
+	{{range .Fields}}{{.Name}} {{.GoType}} `json:"{{.JSONName}}"`
+	{{end}}
+}
+
+var (
+	{{.EntityPlural}} = make(map[string]*{{.EntityName}})
+	mu                sync.RWMutex
+)
+
+func main() {
+	mux := http.NewServeMux()
+
+	// Routes
+	mux.HandleFunc("GET /{{.EntityPlural}}", list{{.EntityName}})
+	mux.HandleFunc("POST /{{.EntityPlural}}", create{{.EntityName}})
+	mux.HandleFunc("GET /{{.EntityPlural}}/{id}", get{{.EntityName}})
+	mux.HandleFunc("PATCH /{{.EntityPlural}}/{id}", update{{.EntityName}})
+	mux.HandleFunc("DELETE /{{.EntityPlural}}/{id}", delete{{.EntityName}})
+
+	log.Println("✓ {{.EntityName}} API running on :8080")
+	log.Fatal(http.ListenAndServe(":8080", mux))
+}
+
+func list{{.EntityName}}(w http.ResponseWriter, r *http.Request) {
+	mu.RLock()
+	items := make([]*{{.EntityName}}, 0, len({{.EntityPlural}}))
+	for _, v := range {{.EntityPlural}} {
+		items = append(items, v)
+	}
+	mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(items)
+}
+
+func create{{.EntityName}}(w http.ResponseWriter, r *http.Request) {
+	var item {{.EntityName}}
+	if err := json.NewDecoder(r.Body).Decode(&item); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	item.ID = generateID()
+	mu.Lock()
+	{{.EntityPlural}}[item.ID] = &item
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(item)
+}
+
+func get{{.EntityName}}(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	mu.RLock()
+	item, ok := {{.EntityPlural}}[id]
+	mu.RUnlock()
+
+	if !ok {
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(item)
+}
+
+func update{{.EntityName}}(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var updates {{.EntityName}}
+	if err := json.NewDecoder(r.Body).Decode(&updates); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	mu.Lock()
+	item, ok := {{.EntityPlural}}[id]
+	if !ok {
+		mu.Unlock()
+		http.Error(w, "Not found", http.StatusNotFound)
+		return
+	}
+	{{range .Fields}}item.{{.Name}} = updates.{{.Name}}
+	{{end}}
+	mu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(item)
+}
+
+func delete{{.EntityName}}(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	mu.Lock()
+	delete({{.EntityPlural}}, id)
+	mu.Unlock()
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func generateID() string {
+	return time.Now().Format("20060102150405")
+}
