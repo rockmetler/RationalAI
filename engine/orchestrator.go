@@ -1086,8 +1086,8 @@ func (o *Orchestrator) getFilenameForLanguage(filename, language string) string 
 		switch filename {
 		case "schema":
 			return "schema.sql"
-		case "project":
-			return "Project.csproj"
+		case "config", "project":
+			return "RestApi.csproj"
 		case "gitignore":
 			return ".gitignore"
 		default:
