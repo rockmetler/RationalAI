@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
+	"os"
+	"regexp"
+	"strings"
 	"time"
 )
 
@@ -24,9 +28,10 @@ type GemmaParser struct {
 
 // OllamaRequest is the request format for Ollama API
 type OllamaRequest struct {
-	Model  string `json:"model"`
-	Prompt string `json:"prompt"`
-	Stream bool   `json:"stream"`
+	Model  string      `json:"model"`
+	Prompt string      `json:"prompt"`
+	Stream bool        `json:"stream"`
+	Format interface{} `json:"format,omitempty"` // For structured output (JSON schema)
 }
 
 // OllamaResponse is the response from Ollama API
@@ -52,6 +57,13 @@ func NewGemmaParser(config *GemmaConfig) *GemmaParser {
 	}
 }
 
+// debugLog logs messages if GEMMA_DEBUG is set
+func debugLog(format string, args ...interface{}) {
+	if os.Getenv("GEMMA_DEBUG") != "" {
+		log.Printf("[GEMMA] "+format, args...)
+	}
+}
+
 // IsAvailable checks if Ollama server is running
 func (g *GemmaParser) IsAvailable() bool {
 	url := fmt.Sprintf("%s/api/tags", g.config.OllamaURL)
@@ -64,26 +76,50 @@ func (g *GemmaParser) IsAvailable() bool {
 }
 
 // Parse sends user input to Gemma and returns a Request
+// Automatically retries with a reprompted prompt if JSON parsing or validation fails
 func (g *GemmaParser) Parse(userInput string) (*Request, error) {
-	prompt := g.buildPrompt(userInput)
+	const maxRetries = 5
+	var lastErr error
 
-	resp, err := g.callOllama(prompt)
-	if err != nil {
-		return nil, err
+	for attempt := 0; attempt <= maxRetries; attempt++ {
+		debugLog("Parse attempt %d/%d", attempt+1, maxRetries+1)
+
+		prompt := g.buildPrompt(userInput)
+		if attempt > 0 {
+			prompt = g.buildReprompt(userInput, lastErr)
+			debugLog("Retrying with reprompt (attempt %d)", attempt+1)
+		}
+		debugLog("Built prompt (length=%d)", len(prompt))
+
+		resp, err := g.callOllama(prompt)
+		if err != nil {
+			lastErr = err
+			debugLog("Ollama call failed: %v", err)
+			continue
+		}
+		debugLog("Cleaned response: %s", resp)
+
+		// Parse JSON response
+		req := &Request{}
+		if err := json.Unmarshal([]byte(resp), req); err != nil {
+			lastErr = fmt.Errorf("failed to parse as JSON: %v", err)
+			debugLog("JSON parsing failed: %v - will retry", lastErr)
+			continue
+		}
+		debugLog("Parsed request ID: %s, Intent: %s", req.ID, req.Intent)
+
+		// Validate request
+		if err := req.Validate(); err != nil {
+			lastErr = fmt.Errorf("validation failed: %v", err)
+			debugLog("Validation failed: %v - will retry", lastErr)
+			continue
+		}
+
+		debugLog("Successfully validated request")
+		return req, nil
 	}
 
-	// Parse JSON response
-	req := &Request{}
-	if err := json.Unmarshal([]byte(resp), req); err != nil {
-		return nil, fmt.Errorf("failed to parse Gemma response as JSON: %w", err)
-	}
-
-	// Validate request
-	if err := req.Validate(); err != nil {
-		return nil, fmt.Errorf("Gemma produced invalid request: %w", err)
-	}
-
-	return req, nil
+	return nil, fmt.Errorf("Gemma parsing failed after %d attempts: %w", maxRetries+1, lastErr)
 }
 
 // callOllama makes a request to the Ollama API
@@ -92,6 +128,7 @@ func (g *GemmaParser) callOllama(prompt string) (string, error) {
 		Model:  g.config.Model,
 		Prompt: prompt,
 		Stream: false,
+		Format: getRequestSchema(), // Constrain output to valid JSON schema
 	}
 
 	body, err := json.Marshal(ollamaReq)
@@ -120,41 +157,116 @@ func (g *GemmaParser) callOllama(prompt string) (string, error) {
 		return "", fmt.Errorf("failed to parse Ollama response: %w", err)
 	}
 
-	return ollamaResp.Response, nil
+	debugLog("Raw Gemma response:\n%s", ollamaResp.Response)
+	cleaned := stripMarkdownCodeBlocks(ollamaResp.Response)
+	debugLog("After stripping markdown:\n%s", cleaned)
+
+	return cleaned, nil
+}
+
+// getRequestSchema returns the JSON schema for structured output
+func getRequestSchema() map[string]interface{} {
+	return map[string]interface{}{
+		"type": "object",
+		"properties": map[string]interface{}{
+			"id": map[string]interface{}{
+				"type": "string",
+				"description": "unique request ID",
+			},
+			"intent": map[string]interface{}{
+				"type": "string",
+				"description": "what the user wants to build",
+			},
+			"domain": map[string]interface{}{
+				"type": "string",
+				"description": "problem domain",
+			},
+			"entities": map[string]interface{}{
+				"type": "array",
+				"minItems": 1,
+				"items": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"name": map[string]interface{}{"type": "string"},
+						"fields": map[string]interface{}{
+							"type": "array",
+							"items": map[string]interface{}{"type": "object"},
+						},
+					},
+					"required": []string{"name", "fields"},
+				},
+			},
+			"endpoints": map[string]interface{}{
+				"type": "array",
+				"minItems": 1,
+				"items": map[string]interface{}{
+					"type": "object",
+					"properties": map[string]interface{}{
+						"method": map[string]interface{}{"type": "string"},
+						"path": map[string]interface{}{"type": "string"},
+						"input": map[string]interface{}{"type": "string"},
+						"output": map[string]interface{}{"type": "string"},
+					},
+					"required": []string{"method", "path", "input", "output"},
+				},
+			},
+			"constraints": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"hard": map[string]interface{}{
+						"type": "array",
+						"items": map[string]interface{}{"type": "string"},
+					},
+					"soft": map[string]interface{}{
+						"type": "array",
+						"items": map[string]interface{}{"type": "string"},
+					},
+				},
+				"required": []string{"hard", "soft"},
+			},
+			"preferences": map[string]interface{}{
+				"type": "object",
+				"properties": map[string]interface{}{
+					"efficiency": map[string]interface{}{
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+					},
+					"readability": map[string]interface{}{
+						"type": "number",
+						"minimum": 0,
+						"maximum": 1,
+					},
+				},
+				"required": []string{"efficiency", "readability"},
+			},
+		},
+		"required": []string{"id", "intent", "domain", "entities", "endpoints", "constraints", "preferences"},
+	}
+}
+
+// stripMarkdownCodeBlocks removes markdown code block formatting (e.g., ```json ... ```)
+func stripMarkdownCodeBlocks(response string) string {
+	trimmed := strings.TrimSpace(response)
+
+	// Remove markdown code block syntax: ```[language]\n...\n```
+	// Using (?s) flag to make . match newlines (DOTALL mode)
+	re := regexp.MustCompile("(?s)^```[a-z]*\n?(.*?)\n?```$")
+	match := re.FindStringSubmatch(trimmed)
+	if len(match) > 1 {
+		return strings.TrimSpace(match[1])
+	}
+	return trimmed
 }
 
 // buildPrompt constructs the prompt for Gemma
 func (g *GemmaParser) buildPrompt(userInput string) string {
-	return fmt.Sprintf(`You are a code generation intent parser. Extract structured intent from user input.
-
-User intent: "%s"
-
-Respond ONLY with valid JSON (no explanation) matching this schema:
-{
-  "id": "req_<timestamp>",
-  "intent": "what they want to build",
-  "domain": "problem domain",
-  "entities": [],
-  "endpoints": [],
-  "constraints": {
-    "hard": ["must_have_requirements"],
-    "soft": ["nice_to_have"]
-  },
-  "preferences": {
-    "efficiency": 0.7,
-    "readability": 0.8
-  }
+	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"entities\": [],\n  \"endpoints\": [],\n  \"constraints\": {\n    \"hard\": [\"must_have_requirements\"],\n    \"soft\": [\"nice_to_have\"]\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nFor preferences:\n- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)\n- readability: 0.0-1.0 (0=irrelevant, 1=critical)\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
 }
 
-For constraints, use these patterns:
-- Hard: PostgreSQL, MongoDB, stateless, no_external_auth
-- Soft: sub_second_response, minimal_dependencies
-
-For preferences:
-- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)
-- readability: 0.0-1.0 (0=irrelevant, 1=critical)
-
-Return ONLY the JSON object, nothing else.`, userInput)
+// buildReprompt constructs a stricter prompt when initial parse failed
+func (g *GemmaParser) buildReprompt(userInput string, lastErr error) string {
+	return fmt.Sprintf("You are a code generation intent parser. The previous response had an issue: %v\n\nPlease try again. Extract structured intent from this user input: \"%s\"\n\nCRITICAL REQUIREMENTS:\n1. Output ONLY raw JSON - NO MARKDOWN, NO BACKTICKS, NO TEXT BEFORE OR AFTER\n2. DO NOT use triple backticks or any backticks\n3. The JSON must be valid and parseable\n4. MUST include at least one entity in the \"entities\" array (required field)\n5. MUST include at least one endpoint in the \"endpoints\" array (required field)\n\nSchema to match exactly:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"entities\": [{\"name\": \"EntityName\", \"fields\": []}],\n  \"endpoints\": [{\"method\": \"GET\", \"path\": \"/path\", \"input\": \"\", \"output\": \"EntityName\"}],\n  \"constraints\": {\n    \"hard\": [],\n    \"soft\": []\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nStart the response with exactly one '{' and end with exactly one '}'.", lastErr, userInput)
 }
 
 // PromptOptimizer improves prompts over time (future feature)

@@ -93,13 +93,28 @@ func (a *Aggregator) matchesConstraints(constraints *Constraints) bool {
 		return true
 	}
 
-	// For MVP: rest_simple supports PostgreSQL and stateless
+	// rest_simple supports common SQL databases and stateless patterns
+	// Reject only conflicting constraints (e.g., both PostgreSQL and MongoDB)
+	var hasSQL, hasNoSQL bool
+
 	for _, hard := range constraints.Hard {
 		switch hard {
-		case "PostgreSQL", "stateless":
+		case "PostgreSQL", "MySQL", "MariaDB", "TimescaleDB":
+			if hasNoSQL {
+				return false // Can't have both SQL and NoSQL
+			}
+			hasSQL = true
+		case "MongoDB", "Redis", "DynamoDB":
+			if hasSQL {
+				return false // Can't have both SQL and NoSQL
+			}
+			hasNoSQL = true
+		case "stateless", "no_external_auth", "no_sessions", "distributed", "microservices", "serverless":
+			// These are compatible with rest_simple
 			continue
 		default:
-			return false
+			// Accept unknown constraints (be permissive, not restrictive)
+			continue
 		}
 	}
 	return true

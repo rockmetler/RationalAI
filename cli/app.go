@@ -2,6 +2,8 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"codegen/engine"
@@ -113,7 +115,7 @@ func (a *App) Run() error {
 	a.UI.Section("Step 4: Generating Code")
 
 	start := time.Now()
-	projectPath := "/tmp/task_api_generated"
+	projectPath := filepath.Join(os.TempDir(), "rationalai-"+req.ID)
 	orch := engine.NewOrchestrator(projectPath, req.ID, selectedOpt.Architecture, selectedOpt.Patterns)
 
 	if err := orch.Execute(req, selectedOpt); err != nil {
@@ -122,6 +124,9 @@ func (a *App) Run() error {
 	}
 
 	duration := time.Since(start).Seconds()
+
+	// Clean up compiled binaries to save space (keep source and docs)
+	a.cleanupBinaries(projectPath)
 
 	// Step 5: Summary
 	a.UI.Summary(projectPath, selectedOpt.Files, duration, 6)
@@ -207,7 +212,9 @@ func (a *App) createRequestInteractive(initialIntent string) (*engine.Request, e
 func (a *App) promptFloat(question string, defaultVal float64) float64 {
 	fmt.Printf("%s (default: %.1f): ", question, defaultVal)
 	input, _ := a.UI.reader.ReadString('\n')
-	input = input[:len(input)-1] // remove newline
+	if len(input) > 0 {
+		input = input[:len(input)-1] // remove newline
+	}
 
 	if input == "" {
 		return defaultVal
@@ -221,4 +228,16 @@ func (a *App) promptFloat(question string, defaultVal float64) float64 {
 	}
 
 	return val
+}
+
+// cleanupBinaries removes compiled executables to save disk space
+func (a *App) cleanupBinaries(projectPath string) {
+	// Remove compiled binaries but keep source code and docs
+	binaries := []string{"main", "api", "task_api", "server"}
+	for _, binary := range binaries {
+		path := filepath.Join(projectPath, binary)
+		if err := os.Remove(path); err == nil {
+			a.UI.Success(fmt.Sprintf("Cleaned up %s", binary))
+		}
+	}
 }
