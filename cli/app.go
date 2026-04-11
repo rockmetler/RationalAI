@@ -35,16 +35,21 @@ func NewApp() *App {
 	}
 
 	// Try to use local Gemma (Ollama)
+	fmt.Fprintf(os.Stderr, "[DEBUG] Creating Gemma parser\n")
 	gemmaParser := engine.NewGemmaParser(&engine.GemmaConfig{
 		OllamaURL: "http://localhost:11434",
 		Model:     "gemma:7b",
+		Timeout:   60 * time.Second, // Add timeout to prevent hanging
 	})
 
+	fmt.Fprintf(os.Stderr, "[DEBUG] Checking Gemma availability\n")
 	if gemmaParser.IsAvailable() {
+		fmt.Fprintf(os.Stderr, "[DEBUG] Gemma IS available\n")
 		app.Parser = gemmaParser
 		app.UsingLocalLLM = true
 	} else {
 		// Fall back to interactive mode
+		fmt.Fprintf(os.Stderr, "[DEBUG] Gemma NOT available\n")
 		app.Parser = nil
 		app.UsingLocalLLM = false
 	}

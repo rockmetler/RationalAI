@@ -121,6 +121,9 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 			continue
 		}
 
+		// Normalize entity names for code generation (singularize and capitalize)
+		g.normalizeEntityNames(req)
+
 		debugLog("Successfully validated request")
 		return req, nil
 	}
@@ -254,6 +257,35 @@ func getRequestSchema() map[string]interface{} {
 		},
 		"required": []string{"id", "intent", "domain", "entities", "endpoints", "constraints", "preferences"},
 	}
+}
+
+// normalizeEntityNames ensures entity names are properly capitalized for code generation
+func (g *GemmaParser) normalizeEntityNames(req *Request) {
+	for _, entity := range req.Entities {
+		entity.Name = g.capitalize(entity.Name)
+	}
+
+	// Update endpoint references to match new entity names
+	for _, endpoint := range req.Endpoints {
+		if endpoint.Accepts != "" {
+			endpoint.Accepts = g.capitalize(endpoint.Accepts)
+		}
+		if endpoint.Returns != "" && endpoint.Returns != "empty" && !strings.HasPrefix(endpoint.Returns, "[]") {
+			endpoint.Returns = g.capitalize(endpoint.Returns)
+		} else if strings.HasPrefix(endpoint.Returns, "[]") {
+			// Handle array returns like "[]Task"
+			entityName := endpoint.Returns[2:] // Remove "[]"
+			endpoint.Returns = "[]" + g.capitalize(entityName)
+		}
+	}
+}
+
+// capitalize capitalizes the first letter of a string
+func (g *GemmaParser) capitalize(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // stripMarkdownCodeBlocks removes markdown code block formatting (e.g., ```json ... ```)

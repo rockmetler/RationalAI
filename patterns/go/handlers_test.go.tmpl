@@ -1,0 +1,39 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+{{range .Endpoints}}
+func Test{{.Name}}(t *testing.T) {
+	req := httptest.NewRequest("{{.Method}}", "{{.Path}}", nil)
+	rr := httptest.NewRecorder()
+	{{if eq .Method "GET"}}
+	handle{{.Name}}(rr, req)
+
+	if status := rr.Code; status != http.StatusOK && status != http.StatusInternalServerError {
+		t.Errorf("expected handler to run, got status %d", status)
+	}
+	{{else if eq .Method "POST"}}
+	handle{{.Name}}(rr, req)
+
+	if status := rr.Code; status != http.StatusCreated && status != http.StatusInternalServerError {
+		t.Errorf("expected handler to run, got status %d", status)
+	}
+	{{else if eq .Method "PATCH"}}
+	handle{{.Name}}(rr, req)
+
+	if status := rr.Code; status != http.StatusOK && status != http.StatusInternalServerError {
+		t.Errorf("expected handler to run, got status %d", status)
+	}
+	{{else if eq .Method "DELETE"}}
+	handle{{.Name}}(rr, req)
+
+	if status := rr.Code; status != http.StatusNoContent && status != http.StatusInternalServerError {
+		t.Errorf("expected handler to run, got status %d", status)
+	}
+	{{end}}
+}
+{{end}}

@@ -7,7 +7,7 @@ import (
 )
 
 {{range .Endpoints}}
-func Test{{.Name}}(t *testing.T) {
+func TestIntegration{{.Name}}(t *testing.T) {
 	req := httptest.NewRequest("{{.Method}}", "{{.Path}}", nil)
 	rr := httptest.NewRecorder()
 	handle{{.Name}}(rr, req)
