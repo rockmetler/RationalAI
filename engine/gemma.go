@@ -183,6 +183,11 @@ func getRequestSchema() map[string]interface{} {
 				"type": "string",
 				"description": "what the user wants to build",
 			},
+			"language": map[string]interface{}{
+				"type": "string",
+				"enum": []string{"go", "python", "typescript", "csharp"},
+				"description": "target programming language",
+			},
 			"domain": map[string]interface{}{
 				"type": "string",
 				"description": "problem domain",
@@ -267,12 +272,12 @@ func stripMarkdownCodeBlocks(response string) string {
 
 // buildPrompt constructs the prompt for Gemma
 func (g *GemmaParser) buildPrompt(userInput string) string {
-	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"entities\": [],\n  \"endpoints\": [],\n  \"constraints\": {\n    \"hard\": [\"must_have_requirements\"],\n    \"soft\": [\"nice_to_have\"]\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nFor preferences:\n- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)\n- readability: 0.0-1.0 (0=irrelevant, 1=critical)\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
+	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go|python|typescript|csharp\",\n  \"entities\": [],\n  \"endpoints\": [],\n  \"constraints\": {\n    \"hard\": [\"must_have_requirements\"],\n    \"soft\": [\"nice_to_have\"]\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nLanguage options: go, python, typescript, csharp (default: go if not mentioned)\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nFor preferences:\n- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)\n- readability: 0.0-1.0 (0=irrelevant, 1=critical)\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
 }
 
 // buildReprompt constructs a stricter prompt when initial parse failed
 func (g *GemmaParser) buildReprompt(userInput string, lastErr error) string {
-	return fmt.Sprintf("You are a code generation intent parser. The previous response had an issue: %v\n\nPlease try again. Extract structured intent from this user input: \"%s\"\n\nCRITICAL REQUIREMENTS:\n1. Output ONLY raw JSON - NO MARKDOWN, NO BACKTICKS, NO TEXT BEFORE OR AFTER\n2. DO NOT use triple backticks or any backticks\n3. The JSON must be valid and parseable\n4. MUST include at least one entity in the \"entities\" array (required field)\n5. MUST include at least one endpoint in the \"endpoints\" array (required field)\n\nSchema to match exactly:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"entities\": [{\"name\": \"EntityName\", \"fields\": []}],\n  \"endpoints\": [{\"method\": \"GET\", \"path\": \"/path\", \"input\": \"\", \"output\": \"EntityName\"}],\n  \"constraints\": {\n    \"hard\": [],\n    \"soft\": []\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nStart the response with exactly one '{' and end with exactly one '}'.", lastErr, userInput)
+	return fmt.Sprintf("You are a code generation intent parser. The previous response had an issue: %v\n\nPlease try again. Extract structured intent from this user input: \"%s\"\n\nCRITICAL REQUIREMENTS:\n1. Output ONLY raw JSON - NO MARKDOWN, NO BACKTICKS, NO TEXT BEFORE OR AFTER\n2. DO NOT use triple backticks or any backticks\n3. The JSON must be valid and parseable\n4. MUST include at least one entity in the \"entities\" array (required field)\n5. MUST include at least one endpoint in the \"endpoints\" array (required field)\n6. MUST include \"language\" field: go, python, typescript, or csharp\n\nSchema to match exactly:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go\",\n  \"entities\": [{\"name\": \"EntityName\", \"fields\": []}],\n  \"endpoints\": [{\"method\": \"GET\", \"path\": \"/path\", \"input\": \"\", \"output\": \"EntityName\"}],\n  \"constraints\": {\n    \"hard\": [],\n    \"soft\": []\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nStart the response with exactly one '{' and end with exactly one '}'.", lastErr, userInput)
 }
 
 // PromptOptimizer improves prompts over time (future feature)
