@@ -75,6 +75,12 @@ func (g *GemmaParser) IsAvailable() bool {
 	return resp.StatusCode == 200
 }
 
+// Generate implements the LLMClient interface
+// Sends a raw prompt to Gemma and returns the response text
+func (g *GemmaParser) Generate(prompt string) (string, error) {
+	return g.callOllama(prompt)
+}
+
 // Parse sends user input to Gemma and returns a Request
 // Automatically retries with a reprompted prompt if JSON parsing or validation fails
 func (g *GemmaParser) Parse(userInput string) (*Request, error) {

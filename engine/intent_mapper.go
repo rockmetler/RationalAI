@@ -5,16 +5,27 @@ import (
 	"fmt"
 )
 
+// LLMClient is the interface for any LLM backend (Gemma, Claude, etc.)
+type LLMClient interface {
+	// Generate sends a prompt to the LLM and returns the response
+	Generate(prompt string) (string, error)
+}
+
 // IntentMapper converts natural language intent to semantic RequestDelta
-// Uses Claude API for intent understanding
+// Uses an LLMClient (Gemma or Claude) for intent understanding
 type IntentMapper struct {
-	// Will be injected by caller (Gemma or Claude API client)
-	Interpreter interface{} // *anthropic.Client or similar
+	// LLM backend (Gemma, Claude API, etc.)
+	llm LLMClient
 }
 
 // NewIntentMapper creates a new intent mapper
 func NewIntentMapper() *IntentMapper {
 	return &IntentMapper{}
+}
+
+// SetLLM sets the LLM client for intent mapping
+func (im *IntentMapper) SetLLM(llm LLMClient) {
+	im.llm = llm
 }
 
 // MapIntent converts user intent to RequestDelta
@@ -96,19 +107,20 @@ Generate the delta:`, string(currentJSON), intent)
 	return prompt
 }
 
-// callLLM sends prompt to LLM (interface stub for user to wire up)
-// This will be called with either Gemma or Claude API client
+// callLLM sends prompt to the configured LLM backend
 func (im *IntentMapper) callLLM(prompt string) string {
-	// STUB: Will be wired up by user with actual LLM client
-	// Format:
-	//   if gemmaClient, ok := im.Interpreter.(*GemmaClient); ok {
-	//     return gemmaClient.Generate(prompt)
-	//   } else if claudeClient, ok := im.Interpreter.(*anthropic.Client); ok {
-	//     return claudeClient.Messages.New(...)
-	//   }
-	//
-	// For now, return error
-	return ""
+	if im.llm == nil {
+		return ""
+	}
+
+	response, err := im.llm.Generate(prompt)
+	if err != nil {
+		// Log error but don't fail - fallback to empty response
+		// which will be caught in MapIntent validation
+		return ""
+	}
+
+	return response
 }
 
 // parseResponse parses LLM response into RequestDelta
@@ -304,10 +316,12 @@ func (im *IntentMapper) validateDelta(delta *RequestDelta, current *Request) err
 	return nil
 }
 
-// SetInterpreter wires up the LLM client (Gemma, Claude, etc.)
+// SetInterpreter wires up the LLM client (deprecated, use SetLLM)
 func (im *IntentMapper) SetInterpreter(client interface{}) error {
-	// Validate client type
-	// For now, just accept any client
-	im.Interpreter = client
-	return nil
+	// Support old interface for backward compatibility
+	if llmClient, ok := client.(LLMClient); ok {
+		im.llm = llmClient
+		return nil
+	}
+	return fmt.Errorf("client does not implement LLMClient interface")
 }

@@ -20,9 +20,11 @@ type App struct {
 }
 
 // IntentParser is the interface for intent parsing
+// It also implements LLMClient for semantic edits
 type IntentParser interface {
 	Parse(userInput string) (*engine.Request, error)
 	IsAvailable() bool
+	Generate(prompt string) (string, error) // LLMClient interface
 }
 
 // NewApp creates a new CLI application
@@ -155,6 +157,15 @@ func (a *App) RunEdit(projectPath, userIntent string) error {
 	fmt.Printf("User Intent: %s\n\n", userIntent)
 
 	mapper := engine.NewIntentMapper()
+
+	// Wire up LLM if available
+	if a.UsingLocalLLM && a.Parser != nil {
+		mapper.SetLLM(a.Parser)
+		a.UI.Info("Using Gemma for intent understanding")
+	} else {
+		a.UI.Info("Note: Gemma not available - intent mapping will be limited")
+	}
+
 	delta, err := mapper.MapIntent(userIntent, currentReq)
 	if err != nil {
 		a.UI.Error(fmt.Sprintf("Intent mapping failed: %v", err))
