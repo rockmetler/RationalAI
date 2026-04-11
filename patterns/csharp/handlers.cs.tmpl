@@ -1,0 +1,43 @@
+using Microsoft.AspNetCore.Mvc;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace {{.ProjectName}}.Controllers
+{
+    [ApiController]
+    [Route("api")]
+    public class ApiController : ControllerBase
+    {
+        {{range .Endpoints}}
+        /// <summary>
+        /// {{.Name}} - {{.Method}} {{.Path}}
+        /// {{if .Accepts}}Accepts: {{.Accepts}}{{end}}
+        /// {{if .Returns}}Returns: {{.Returns}}{{end}}
+        /// </summary>
+        [Http{{toUpper .Method | title}}("{{.Path}}")]
+        public async Task<IActionResult> {{.Name}}()
+        {
+            try
+            {
+                // TODO: Implement {{.Method}} {{.Path}}
+                return Ok(new
+                {
+                    status = "ok",
+                    message = "{{.Name}} endpoint",
+                    method = "{{.Method}}",
+                    path = "{{.Path}}"
+                });
+            }
+            catch (Exception ex)
+            {
+                return StatusCode(500, new
+                {
+                    error = "Internal server error",
+                    message = ex.Message
+                });
+            }
+        }
+
+        {{end}}
+    }
+}

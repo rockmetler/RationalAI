@@ -1,0 +1,31 @@
+"""
+HTTP request handlers for {{.ProjectName}} API
+"""
+from flask import Blueprint, request, jsonify
+from typing import Dict, Any
+
+{{toLower .ProjectName}}_bp = Blueprint('{{toLower .ProjectName}}', __name__)
+
+{{range .Endpoints}}
+@{{toLower .ProjectName}}_bp.route('{{.Path}}', methods=['{{toUpper .Method}}'])
+def {{toLower .Name}}() -> Dict[str, Any]:
+    """
+    {{.Name}} - {{.Method}} {{.Path}}
+    {{if .Accepts}}Accepts: {{.Accepts}}{{end}}
+    {{if .Returns}}Returns: {{.Returns}}{{end}}
+    """
+    try:
+        # TODO: Implement {{.Method}} {{.Path}}
+        return jsonify({
+            'status': 'ok',
+            'message': '{{.Name}} endpoint',
+            'method': '{{.Method}}',
+            'path': '{{.Path}}'
+        }), 200
+    except Exception as e:
+        return jsonify({
+            'error': 'Internal server error',
+            'message': str(e)
+        }), 500
+
+{{end}}

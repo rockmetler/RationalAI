@@ -1,0 +1,38 @@
+"""
+Main entry point for {{.ProjectName}} API
+"""
+from flask import Flask
+from handlers import {{toLower .ProjectName}}_bp
+import os
+
+app = Flask(__name__)
+
+# Configuration
+app.config['JSON_SORT_KEYS'] = False
+app.config['DEBUG'] = os.getenv('DEBUG', 'False').lower() == 'true'
+
+# Register blueprints
+app.register_blueprint({{toLower .ProjectName}}_bp)
+
+@app.before_request
+def before_request():
+    """Pre-request hook"""
+    pass
+
+@app.after_request
+def after_request(response):
+    """Post-request hook"""
+    response.headers['Content-Type'] = 'application/json'
+    return response
+
+@app.errorhandler(404)
+def not_found(error):
+    return {'error': 'Not found'}, 404
+
+@app.errorhandler(500)
+def internal_error(error):
+    return {'error': 'Internal server error'}, 500
+
+if __name__ == '__main__':
+    port = int(os.getenv('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)

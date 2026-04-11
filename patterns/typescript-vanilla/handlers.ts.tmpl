@@ -1,0 +1,23 @@
+{{range .Endpoints}}
+/**
+ * {{.Name}} - {{.Method}} {{.Path}}
+ * {{if .Accepts}}Accepts: {{.Accepts}}{{end}}
+ * {{if .Returns}}Returns: {{.Returns}}{{end}}
+ */
+export async function {{toLower .Name}}(req: Request, res: Response): Promise<void> {
+  try {
+    // TODO: Implement {{.Method}} {{.Path}}
+    res.json({
+      status: 'ok',
+      message: '{{.Name}} endpoint',
+      method: '{{.Method}}',
+      path: '{{.Path}}'
+    });
+  } catch (error) {
+    res.status(500).json({
+      error: 'Internal server error',
+      message: error instanceof Error ? error.message : 'Unknown error'
+    });
+  }
+}
+{{end}}

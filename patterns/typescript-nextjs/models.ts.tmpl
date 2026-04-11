@@ -1,0 +1,14 @@
+{{range .Entities}}
+/**
+ * {{.Name}} data model
+ */
+export interface {{.Name}} {
+  {{range .Fields}}
+  {{toLower .Name}}: {{if eq .GoType "string"}}string{{else if eq .GoType "int"}}number{{else if eq .GoType "float"}}number{{else if eq .GoType "date"}}Date{{else if eq .GoType "uuid"}}string{{else}}any{{end}};
+  {{end}}
+  id?: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+{{end}}

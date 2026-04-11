@@ -1,0 +1,36 @@
+using System;
+using System.Collections.Generic;
+
+namespace {{.ProjectName}}.Models
+{
+    {{range .Entities}}
+    /// <summary>
+    /// {{.Name}} model
+    /// </summary>
+    public class {{.Name}}
+    {
+        {{range .Fields}}
+        /// <summary>
+        /// {{fieldName .Name}}
+        /// </summary>
+        public {{if eq .GoType "string"}}string{{else if eq .GoType "int"}}int{{else if eq .GoType "float"}}decimal{{else if eq .GoType "date"}}DateTime{{else if eq .GoType "uuid"}}Guid{{else}}object{{end}} {{fieldName .Name}} { get; set; }
+
+        {{end}}
+        /// <summary>
+        /// Unique identifier
+        /// </summary>
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        /// <summary>
+        /// Creation timestamp
+        /// </summary>
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        /// <summary>
+        /// Last update timestamp
+        /// </summary>
+        public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    }
+
+    {{end}}
+}

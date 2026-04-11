@@ -1,0 +1,29 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+{{range .Endpoints}}
+/**
+ * {{.Name}} - {{.Method}} {{.Path}}
+ * {{if .Accepts}}Accepts: {{.Accepts}}{{end}}
+ * {{if .Returns}}Returns: {{.Returns}}{{end}}
+ */
+export async function {{toUpper .Method}}(req: NextRequest) {
+  try {
+    // TODO: Implement {{.Method}} {{.Path}}
+    return NextResponse.json({
+      status: 'ok',
+      message: '{{.Name}} endpoint',
+      method: '{{.Method}}',
+      path: '{{.Path}}'
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: 'Internal server error',
+        message: error instanceof Error ? error.message : 'Unknown error'
+      },
+      { status: 500 }
+    );
+  }
+}
+
+{{end}}

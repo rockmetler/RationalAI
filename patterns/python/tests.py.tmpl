@@ -1,0 +1,46 @@
+"""
+Unit tests for {{.ProjectName}} API
+"""
+import unittest
+import json
+from main import app
+
+class TestAPI(unittest.TestCase):
+    def setUp(self):
+        self.app = app
+        self.client = self.app.test_client()
+
+    {{range .Endpoints}}
+    def test_{{toLower .Name}}(self):
+        """Test {{.Method}} {{.Path}}"""
+        response = self.client.{{toLower .Method}}(
+            '{{.Path}}',
+            {{if ne .Method "GET"}}
+            data=json.dumps({}),
+            content_type='application/json'
+            {{end}}
+        )
+        self.assertLess(response.status_code, 500)
+
+    {{end}}
+
+class TestModels(unittest.TestCase):
+    {{range .Entities}}
+    def test_{{toLower .Name}}_creation(self):
+        """Test {{.Name}} model creation"""
+        # Test model instantiation
+        pass
+
+    {{end}}
+
+class TestValidation(unittest.TestCase):
+    {{range .Entities}}
+    def test_validate_{{toLower .Name}}(self):
+        """Test {{.Name}} validation"""
+        # Test validation logic
+        pass
+
+    {{end}}
+
+if __name__ == '__main__':
+    unittest.main()

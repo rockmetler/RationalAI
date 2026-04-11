@@ -1,0 +1,44 @@
+using System;
+using System.Collections.Generic;
+using {{.ProjectName}}.Models;
+
+namespace {{.ProjectName}}.Validators
+{
+    public static class Validator
+    {
+        {{range .Entities}}
+        /// <summary>
+        /// Validate {{.Name}} input
+        /// </summary>
+        /// <returns>Validation result with errors</returns>
+        public static (bool IsValid, List<string> Errors) Validate{{.Name}}({{.Name}} data)
+        {
+            var errors = new List<string>();
+
+            if (data == null)
+            {
+                errors.Add("{{.Name}} cannot be null");
+                return (false, errors);
+            }
+
+            {{range .Fields}}
+            // Validate {{fieldName .Name}} field
+            {{if eq .GoType "string"}}
+            if (string.IsNullOrWhiteSpace(data.{{fieldName .Name}}))
+            {
+                errors.Add("{{fieldName .Name}} is required");
+            }
+            {{else}}
+            if (data.{{fieldName .Name}} == null)
+            {
+                errors.Add("{{fieldName .Name}} is required");
+            }
+            {{end}}
+
+            {{end}}
+            return (errors.Count == 0, errors);
+        }
+
+        {{end}}
+    }
+}

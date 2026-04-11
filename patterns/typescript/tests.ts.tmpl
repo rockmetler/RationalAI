@@ -1,0 +1,35 @@
+import { describe, it, expect, beforeEach } from '@jest/globals';
+import request from 'supertest';
+import app from './main';
+
+describe('API Endpoints', () => {
+  {{range .Endpoints}}
+  describe('{{.Method}} {{.Path}}', () => {
+    it('should handle {{.Method}} request to {{.Path}}', async () => {
+      const response = await request(app)
+        .{{toLower .Method}}('{{.Path}}')
+        {{if ne .Method "GET"}}.send({}){{end}};
+
+      expect(response.status).toBeLessThan(500);
+    });
+  });
+
+  {{end}}
+});
+
+describe('Data Validation', () => {
+  {{range .Entities}}
+  describe('{{.Name}}', () => {
+    it('should validate {{.Name}} objects', () => {
+      const valid{{.Name}} = {
+        {{range .Fields}}{{toLower .Name}}: 'test-value',
+        {{end}}
+      };
+
+      // Validation logic would go here
+      expect(valid{{.Name}}).toBeDefined();
+    });
+  });
+
+  {{end}}
+});

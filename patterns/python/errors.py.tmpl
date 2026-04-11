@@ -1,0 +1,36 @@
+"""
+Custom exceptions for {{.ProjectName}}
+"""
+
+class ApiError(Exception):
+    """Base API error"""
+    def __init__(self, message: str, status_code: int = 500, code: str = None):
+        self.message = message
+        self.status_code = status_code
+        self.code = code or 'INTERNAL_ERROR'
+        super().__init__(self.message)
+
+class ValidationError(ApiError):
+    """Validation error"""
+    def __init__(self, message: str):
+        super().__init__(message, 400, 'VALIDATION_ERROR')
+
+class NotFoundError(ApiError):
+    """Resource not found"""
+    def __init__(self, resource: str):
+        super().__init__(f'{resource} not found', 404, 'NOT_FOUND')
+
+class UnauthorizedError(ApiError):
+    """Unauthorized access"""
+    def __init__(self, message: str = 'Unauthorized'):
+        super().__init__(message, 401, 'UNAUTHORIZED')
+
+class ForbiddenError(ApiError):
+    """Forbidden access"""
+    def __init__(self, message: str = 'Forbidden'):
+        super().__init__(message, 403, 'FORBIDDEN')
+
+class ConflictError(ApiError):
+    """Resource conflict"""
+    def __init__(self, message: str):
+        super().__init__(message, 409, 'CONFLICT')

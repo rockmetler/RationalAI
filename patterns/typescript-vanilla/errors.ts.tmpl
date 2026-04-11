@@ -1,0 +1,42 @@
+/**
+ * Custom error classes for API
+ */
+
+export class ApiError extends Error {
+  constructor(
+    public statusCode: number,
+    message: string,
+    public code?: string
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+export class ValidationError extends ApiError {
+  constructor(message: string) {
+    super(400, message, 'VALIDATION_ERROR');
+    this.name = 'ValidationError';
+  }
+}
+
+export class NotFoundError extends ApiError {
+  constructor(resource: string) {
+    super(404, `${resource} not found`, 'NOT_FOUND');
+    this.name = 'NotFoundError';
+  }
+}
+
+export class InternalError extends ApiError {
+  constructor(message: string = 'Internal server error') {
+    super(500, message, 'INTERNAL_ERROR');
+    this.name = 'InternalError';
+  }
+}
+
+export class UnauthorizedError extends ApiError {
+  constructor(message: string = 'Unauthorized') {
+    super(401, message, 'UNAUTHORIZED');
+    this.name = 'UnauthorizedError';
+  }
+}

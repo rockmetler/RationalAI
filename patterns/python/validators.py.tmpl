@@ -1,0 +1,24 @@
+"""
+Input validation for {{.ProjectName}}
+"""
+from typing import Dict, Any, List, Optional
+
+{{range .Entities}}
+def validate_{{toLower .Name}}(data: Dict[str, Any]) -> tuple[bool, Optional[List[str]]]:
+    """
+    Validate {{.Name}} input
+    Returns: (is_valid, errors)
+    """
+    errors = []
+
+    {{range .Fields}}
+    # Validate {{toLower .Name}} field
+    if '{{toLower .Name}}' not in data:
+        errors.append('Missing required field: {{toLower .Name}}')
+    elif not isinstance(data.get('{{toLower .Name}}'), {{if eq .GoType "string"}}str{{else if eq .GoType "int"}}int{{else}}object{{end}}):
+        errors.append('Invalid type for {{toLower .Name}}')
+
+    {{end}}
+    return len(errors) == 0, errors if errors else None
+
+{{end}}

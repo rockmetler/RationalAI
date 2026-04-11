@@ -1,0 +1,20 @@
+{{range .Entities}}
+/**
+ * Validate {{.Name}} input
+ */
+export function validate{{.Name}}(data: unknown): data is {{.Name}} {
+  if (!data || typeof data !== 'object') return false;
+
+  const obj = data as Record<string, unknown>;
+
+  {{range .Fields}}
+  // Validate {{toLower .Name}} field
+  if (typeof obj.{{toLower .Name}} !== '{{if eq .GoType "string"}}string{{else if eq .GoType "int"}}number{{else}}any{{end}}') {
+    return false;
+  }
+
+  {{end}}
+  return true;
+}
+
+{{end}}

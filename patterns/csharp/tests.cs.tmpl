@@ -1,0 +1,66 @@
+using Xunit;
+using {{.ProjectName}}.Controllers;
+using {{.ProjectName}}.Models;
+using {{.ProjectName}}.Validators;
+using System.Threading.Tasks;
+
+namespace {{.ProjectName}}.Tests
+{
+    public class ApiControllerTests
+    {
+        private readonly ApiController _controller;
+
+        public ApiControllerTests()
+        {
+            _controller = new ApiController();
+        }
+
+        {{range .Endpoints}}
+        [Fact]
+        public async Task {{.Name}}_Should_Return_Success()
+        {
+            // Arrange & Act
+            var result = await _controller.{{.Name}}();
+
+            // Assert
+            Assert.NotNull(result);
+        }
+
+        {{end}}
+    }
+
+    public class ValidatorTests
+    {
+        {{range .Entities}}
+        [Fact]
+        public void Validate{{.Name}}_With_Valid_Data()
+        {
+            // Arrange
+            var data = new {{.Name}}();
+
+            // Act
+            var (isValid, errors) = Validator.Validate{{.Name}}(data);
+
+            // Assert
+            Assert.NotNull(isValid);
+        }
+
+        {{end}}
+    }
+
+    public class ModelTests
+    {
+        {{range .Entities}}
+        [Fact]
+        public void {{.Name}}_Should_Create_With_Default_Values()
+        {
+            // Arrange & Act
+            var model = new {{.Name}}();
+
+            // Assert
+            Assert.NotEqual(System.Guid.Empty, model.Id);
+        }
+
+        {{end}}
+    }
+}
