@@ -52,9 +52,9 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 			}
 
 			// Extract pattern name from filename (remove .tmpl or .ext)
-			// Check longer extensions first to handle .go.tmpl, .ts.tmpl, etc.
+			// Check longer extensions first to handle .go.tmpl, .ts.tmpl, .json.tmpl, etc.
 			patternName := filename
-			for _, ext := range []string{".go.tmpl", ".ts.tmpl", ".py.tmpl", ".tmpl", ".sql"} {
+			for _, ext := range []string{".go.tmpl", ".ts.tmpl", ".py.tmpl", ".cs.tmpl", ".json.tmpl", ".sql", ".txt", ".csproj", ".mod", ".tmpl"} {
 				if strings.HasSuffix(patternName, ext) {
 					patternName = strings.TrimSuffix(patternName, ext)
 					break
