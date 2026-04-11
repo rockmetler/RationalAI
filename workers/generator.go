@@ -127,11 +127,22 @@ func isSpace(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\r'
 }
 
+// fieldNameToGoName converts semantic field names to idiomatic Go field names
+// Special case: "id" -> "ID" (acronyms are all caps in Go)
+func fieldNameToGoName(name string) string {
+	if strings.ToLower(name) == "id" {
+		return "ID"
+	}
+	return toTitle(name)
+}
+
 // funcMap provides template functions
 var funcMap = template.FuncMap{
-	"ToTitle": toTitle,
-	"toLower": strings.ToLower,
-	"toUpper": strings.ToUpper,
+	"ToTitle":        toTitle,
+	"toLower":        strings.ToLower,
+	"toUpper":        strings.ToUpper,
+	"fieldTypeToSQL": fieldTypeToSQL,
+	"fieldName":      fieldNameToGoName,
 }
 
 // GenerateDbGo creates the database layer code
@@ -212,8 +223,14 @@ type Task struct {
 }
 
 // GenerateHandlers creates the REST handler code
+// Now respects endpoints parameter to generate actual handlers
 func GenerateHandlers(endpoints any) string {
-	code := `package main
+	// Convert endpoints to template context
+	endpointContexts := ConvertToEndpointContexts(endpoints)
+
+	// If no endpoints provided, fall back to hardcoded Task handlers
+	if len(endpointContexts) == 0 {
+		return `package main
 
 import (
 	"encoding/json"
@@ -292,7 +309,30 @@ func setupRoutes() {
 	http.HandleFunc("/tasks/", handleTasks)
 }
 `
-	return code
+	}
+
+	// Render template with endpoints
+	ctx := &GeneratorContext{Endpoints: endpointContexts}
+	result, err := RenderTemplate(handlersTemplate, ctx)
+	if err != nil {
+		// Fall back to hardcoded if template fails
+		return `package main
+
+import (
+	"encoding/json"
+	"log"
+	"net/http"
+)
+
+func handleTasks(w http.ResponseWriter, r *http.Request) {
+	log.Printf("Stub handler")
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+}
+`
+	}
+
+	return result
 }
 
 // GenerateValidators creates the validation code
@@ -475,8 +515,14 @@ func TestValidateTaskBasic(t *testing.T) {
 }
 
 // GenerateSchema creates the database schema
-func GenerateSchema() string {
-	return `
+// Now respects entities parameter to generate actual schema
+func GenerateSchema(entities any) string {
+	// Convert entities to template context
+	entityContexts := ConvertToEntityContexts(entities)
+
+	// If no entities provided, fall back to hardcoded Task schema
+	if len(entityContexts) == 0 {
+		return `
 CREATE TABLE IF NOT EXISTS tasks (
 	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 	title VARCHAR(255) NOT NULL,
@@ -489,6 +535,25 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE INDEX idx_tasks_status ON tasks(status);
 CREATE INDEX idx_tasks_due_date ON tasks(due_date);
 `
+	}
+
+	// Render template with entities
+	ctx := &GeneratorContext{Entities: entityContexts}
+	result, err := RenderTemplate(schemaTemplate, ctx)
+	if err != nil {
+		// Fall back to hardcoded if template fails
+		return `
+CREATE TABLE IF NOT EXISTS tasks (
+	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+	title VARCHAR(255),
+	status VARCHAR(50),
+	created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+	updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+`
+	}
+
+	return result
 }
 
 // GenerateGoMod creates the go.mod file

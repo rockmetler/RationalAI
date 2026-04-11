@@ -141,7 +141,7 @@ func (o *Orchestrator) generateFiles(req *Request) error {
 		"validators.go":    workers.GenerateValidators(),
 		"errors.go":        workers.GenerateErrors(),
 		"handlers_test.go": workers.GenerateTests(),
-		"schema.sql":       workers.GenerateSchema(),
+		"schema.sql":       workers.GenerateSchema(req.Entities),
 		"go.mod":           workers.GenerateGoMod(),
 		".gitignore":       "*.o\n*.a\n*.so\n.DS_Store\ntask_api\n",
 	}
@@ -481,13 +481,14 @@ func (o *Orchestrator) mergeGoCode(oldGen, newGen, userEdit string) (string, err
 		}
 	}
 
-	// Add any functions user added manually (in user but not in old)
+	// Add any functions that are in user but not in new generation
+	// This includes both manually added functions and functions removed by the generator
 	for sig, userFunc := range userFuncs {
 		if seen[sig] {
 			continue // Already processed
 		}
-		if _, existedBefore := oldFuncs[sig]; !existedBefore {
-			// User-added function, preserve it
+		if _, existsInNew := newFuncs[sig]; !existsInNew {
+			// Function is not in new generation, preserve user version
 			writeFunctionSource(result, userFunc, userEdit, fset)
 		}
 	}
@@ -700,7 +701,7 @@ func (o *Orchestrator) generateFile(filename string, req *Request) (string, erro
 	case "handlers.go":
 		return workers.GenerateHandlers(req.Endpoints), nil
 	case "schema.sql":
-		return workers.GenerateSchema(), nil
+		return workers.GenerateSchema(req.Entities), nil
 	case "main.go":
 		return workers.GenerateMain(), nil
 	case "validators.go":

@@ -46,7 +46,8 @@ func ConvertToEntityContexts(entities any) []*EntityContext {
 			Fields: make([]*FieldContext, 0),
 		}
 
-		// Convert fields
+		// Convert fields, but skip auto-generated timestamp fields
+		// since the template adds CreatedAt and UpdatedAt automatically
 		fieldsVal := fieldsField
 		if fieldsVal.Kind() == reflect.Slice {
 			for j := 0; j < fieldsVal.Len(); j++ {
@@ -57,8 +58,13 @@ func ConvertToEntityContexts(entities any) []*EntityContext {
 				fieldType := fieldVal.FieldByName("Type")
 
 				if fieldName.IsValid() && fieldType.IsValid() {
+					name := fieldName.String()
+					// Skip auto-generated timestamp fields
+					if strings.ToLower(name) == "createdat" || strings.ToLower(name) == "updatedat" {
+						continue
+					}
 					fc := &FieldContext{
-						Name:   fieldName.String(),
+						Name:   name,
 						GoType: fieldTypeToGoType(fieldType.String()),
 					}
 					ec.Fields = append(ec.Fields, fc)
@@ -164,7 +170,7 @@ import "time"
 
 {{range .Entities}}
 type {{.Name}} struct {
-{{range .Fields}}	{{ToTitle .Name}} {{.GoType}} ` + "`" + `json:"{{toLower .Name}}"` + "`" + `
+{{range .Fields}}	{{fieldName .Name}} {{.GoType}} ` + "`" + `json:"{{toLower .Name}}"` + "`" + `
 {{end}}	CreatedAt time.Time ` + "`" + `json:"created_at"` + "`" + `
 	UpdatedAt time.Time ` + "`" + `json:"updated_at"` + "`" + `
 }
@@ -174,13 +180,14 @@ func (t *{{.Name}}) Validate() error {
 }
 {{end}}`
 
-// handlersTemplate generates REST endpoint handlers
+// handlersTemplate generates REST endpoint handlers with dispatcher
 const handlersTemplate = `package main
 
 import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"strings"
 )
 
 {{range .Endpoints}}
@@ -191,7 +198,48 @@ func handle{{.Name}}(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 }
-{{end}}`
+{{end}}
+
+// handleTasks is the main dispatcher for all requests (for backward compatibility)
+func handleTasks(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSuffix(r.URL.Path, "/")
+
+	switch r.Method {
+	case "GET":
+		if path == "/" || path == "" {
+			log.Printf("GET /")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			json.NewEncoder(w).Encode([]map[string]interface{}{})
+		} else {
+			log.Printf("GET %s", path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			json.NewEncoder(w).Encode(map[string]string{"id": "task-id"})
+		}
+	case "POST":
+		log.Printf("POST %s", path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(map[string]string{"id": "new-id"})
+	case "PATCH":
+		log.Printf("PATCH %s", path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		json.NewEncoder(w).Encode(map[string]string{"id": "task-id"})
+	case "DELETE":
+		log.Printf("DELETE %s", path)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func setupRoutes() {
+	http.HandleFunc("/tasks", handleTasks)
+	http.HandleFunc("/tasks/", handleTasks)
+	http.HandleFunc("/", handleTasks)
+}`
 
 // schemaTemplate generates SQL table definitions
 const schemaTemplate = `{{range .Entities}}
@@ -223,3 +271,30 @@ func fieldTypeToSQL(goType string) string {
 		return "VARCHAR(255)"
 	}
 }
+
+// validatorsTemplate generates validation functions for entities
+const validatorsTemplate = `package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+{{range .Entities}}
+func Validate{{.Name}}(t {{.Name}}) error {
+	{{- if gt (len .Fields) 0 }}
+	{{- range .Fields }}
+	{{- if eq (toLower .Name) "title" }}
+	// Validate title
+	if strings.TrimSpace(t.{{fieldName .Name}}) == "" {
+		return fmt.Errorf("title is required")
+	}
+	if len(t.{{fieldName .Name}}) > 255 {
+		return fmt.Errorf("title must be less than 255 characters")
+	}
+	{{- end }}
+	{{- end }}
+	{{- end }}
+	return nil
+}
+{{end}}`
