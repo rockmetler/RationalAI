@@ -1,12 +1,16 @@
 {{range .Entities}}
 export interface {{.Name}} {
 {{range .Fields}}  {{fieldName .Name}}: string;
+{{range .Rules}}  // Business logic: {{.Expression}}
+{{end}}
 {{end}}  createdAt: Date;
   updatedAt: Date;
 }
 
 export function validate{{.Name}}(obj: any): {{.Name}} {
   // TODO: Add validation logic
+{{range .Fields}}{{range .Rules}}  // Rule: {{.Expression}}
+{{end}}{{end}}
   return obj as {{.Name}};
 }
 {{end}}

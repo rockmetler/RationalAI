@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"text/template"
+
+	"codegen/library"
 )
 
 // Helper functions for type conversion
@@ -13,6 +15,20 @@ import (
 // ConvertToEntityContexts converts entities to template contexts
 // Uses reflection to handle any type that has Name and Fields
 func ConvertToEntityContexts(entities any) []*EntityContext {
+	return convertToEntityContextsInternal(entities, nil, "")
+}
+
+// ConvertToEntityContextsWithLogic converts entities to template contexts and renders logic rule snippets
+// Provides lib and language to render logic rule snippets for business rules
+func ConvertToEntityContextsWithLogic(entities any, lib *library.Library, language string) []*EntityContext {
+	if lib == nil || language == "" {
+		return ConvertToEntityContexts(entities)
+	}
+	return convertToEntityContextsInternal(entities, lib, language)
+}
+
+// convertToEntityContextsInternal is the internal implementation
+func convertToEntityContextsInternal(entities any, lib *library.Library, language string) []*EntityContext {
 	if entities == nil {
 		return make([]*EntityContext, 0)
 	}
@@ -63,10 +79,28 @@ func ConvertToEntityContexts(entities any) []*EntityContext {
 					if strings.ToLower(name) == "createdat" || strings.ToLower(name) == "updatedat" {
 						continue
 					}
+					goType := fieldTypeToGoType(fieldType.String())
 					fc := &FieldContext{
-						Name:   name,
-						GoType: fieldTypeToGoType(fieldType.String()),
+						Name:      name,
+						GoType:    goType,
+						ZeroValue: zeroValueForType(goType),
+						Rules:     make([]*LogicRuleContext, 0),
 					}
+
+					// Render logic rule snippets if library and language are provided
+					if lib != nil && language != "" {
+						rulesField := fieldVal.FieldByName("Rules")
+						if rulesField.IsValid() && rulesField.Kind() == reflect.Slice {
+							for j := 0; j < rulesField.Len(); j++ {
+								ruleItem := rulesField.Index(j).Interface()
+								ruleLRC := renderLogicRuleSnippet(ruleItem, lib, language)
+								if ruleLRC != nil {
+									fc.Rules = append(fc.Rules, ruleLRC)
+								}
+							}
+						}
+					}
+
 					ec.Fields = append(ec.Fields, fc)
 				}
 			}
@@ -269,6 +303,80 @@ func fieldTypeToSQL(goType string) string {
 		return "TIMESTAMP"
 	default:
 		return "VARCHAR(255)"
+	}
+}
+
+// renderLogicRuleSnippet renders a logic rule into language-specific code
+// Uses reflection to extract rule data without importing engine package (avoids circular import)
+func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language string) *LogicRuleContext {
+	if lib == nil || ruleItem == nil {
+		return nil
+	}
+
+	// Use reflection to extract rule fields
+	ruleVal := reflect.ValueOf(ruleItem)
+	if ruleVal.Kind() == reflect.Ptr {
+		ruleVal = ruleVal.Elem()
+	}
+
+	// Extract rule fields using reflection
+	kindField := ruleVal.FieldByName("Kind")
+	exprField := ruleVal.FieldByName("Expression")
+	trueValField := ruleVal.FieldByName("TrueValue")
+	falseValField := ruleVal.FieldByName("FalseValue")
+	fieldNameField := ruleVal.FieldByName("Field")
+
+	if !exprField.IsValid() || !trueValField.IsValid() {
+		return nil
+	}
+
+	kind := ""
+	if kindField.IsValid() {
+		kind = kindField.String()
+	}
+
+	expr := exprField.String()
+	trueVal := trueValField.String()
+	falseVal := ""
+	if falseValField.IsValid() {
+		falseVal = falseValField.String()
+	}
+
+	// Heuristic pattern selection: for now, just use simple_if
+	// In a full implementation, this would use LogicPatternMatcher
+	patternID := "simple_if"
+	if falseVal != "" && trueVal != "" {
+		patternID = "if_else"
+	}
+
+	// Load snippet template from library
+	snippetID := fmt.Sprintf("%s_%s_logic", patternID, language)
+	snippet := lib.GetSnippet(snippetID)
+	if snippet == nil {
+		// If logic pattern snippet not found, skip
+		return nil
+	}
+
+	// Prepare data for template rendering
+	ruleData := map[string]string{
+		"Field":      fieldNameField.String(),
+		"Expression": expr,
+		"TrueValue":  trueVal,
+		"FalseValue": falseVal,
+	}
+
+	// Render snippet
+	renderedCode, err := RenderTemplate(snippet.Content, ruleData)
+	if err != nil {
+		return nil
+	}
+
+	return &LogicRuleContext{
+		Kind:       kind,
+		Expression: expr,
+		TrueValue:  trueVal,
+		FalseValue: falseVal,
+		Snippet:    renderedCode,
 	}
 }
 

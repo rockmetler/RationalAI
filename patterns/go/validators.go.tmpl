@@ -7,6 +7,10 @@ func Validate{{.Name}}(t {{.Name}}) error {
 	// - Required field validation
 	// - String length validation
 	// - Format validation (email, phone, etc)
+{{range .Fields}}{{range .Rules}}
+	// Business logic rule: {{.Expression}}
+	{{.Snippet}}
+{{end}}{{end}}
 	return nil
 }
 {{end}}

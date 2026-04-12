@@ -1,0 +1,6 @@
+{{.Field}} = func() interface{} {
+	if {{.Expression}} {
+		return {{.TrueValue}}
+	}
+	return {{.FalseValue}}
+}().(type of {{.Field}})

@@ -12,6 +12,9 @@ export function validate{{.Name}}(data: unknown): data is {{.Name}} {
   if (typeof obj.{{toLower .Name}} !== '{{if eq .GoType "string"}}string{{else if eq .GoType "int"}}number{{else}}any{{end}}') {
     return false;
   }
+{{range .Rules}}
+  // Business logic: {{.Expression}}
+{{end}}
 
   {{end}}
   return true;

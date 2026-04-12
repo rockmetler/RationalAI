@@ -1,0 +1,5 @@
+match {{.Expression}}:
+    case True:
+        {{.Field}} = {{.TrueValue}}
+    case _:
+        {{.Field}} = {{.FalseValue}}

@@ -14,6 +14,10 @@ namespace RestApi.Models
         /// {{fieldName .Name}}
         /// </summary>
         public string {{fieldName .Name}} { get; set; }
+{{range .Rules}}
+        // Business logic: {{.Expression}}
+        // Pattern: {{.Kind}}
+{{end}}
 
         {{end}}
         /// <summary>

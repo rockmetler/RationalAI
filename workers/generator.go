@@ -28,11 +28,21 @@ type EntityContext struct {
 	Fields []*FieldContext
 }
 
+// LogicRuleContext represents a business logic rule for templates
+type LogicRuleContext struct {
+	Kind       string // "computed", "validation", "default", "transform"
+	Expression string // boolean condition
+	TrueValue  string // value when true
+	FalseValue string // value when false (may be empty)
+	Snippet    string // pre-rendered language-specific code
+}
+
 // FieldContext represents a field for templates
 type FieldContext struct {
 	Name      string
 	GoType    string
 	ZeroValue string
+	Rules     []*LogicRuleContext
 }
 
 // EndpointContext represents an endpoint for templates
@@ -127,6 +137,30 @@ func isSpace(r rune) bool {
 	return r == ' ' || r == '\t' || r == '\n' || r == '\r'
 }
 
+// zeroValueForType returns the zero value for a Go type
+// Used to populate FieldContext.ZeroValue for code generation
+func zeroValueForType(goType string) string {
+	switch goType {
+	case "string":
+		return `""`
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64":
+		return "0"
+	case "bool":
+		return "false"
+	case "time.Time":
+		return "time.Time{}"
+	case "*time.Time", "time.Duration":
+		return "nil"
+	default:
+		// For pointers and custom types, return nil
+		if strings.HasPrefix(goType, "*") || strings.HasPrefix(goType, "[]") {
+			return "nil"
+		}
+		// For custom struct types
+		return goType + "{}"
+	}
+}
+
 // fieldNameToGoName converts semantic field names to idiomatic Go field names
 // Special case: "id" -> "ID" (acronyms are all caps in Go)
 func fieldNameToGoName(name string) string {
@@ -136,14 +170,37 @@ func fieldNameToGoName(name string) string {
 	return toTitle(name)
 }
 
+// semanticTypeToGoType converts semantic field types to Go types
+// e.g., "uuid" -> "string", "int" -> "int", "timestamp" -> "time.Time"
+func semanticTypeToGoType(semanticType string) string {
+	switch strings.ToLower(semanticType) {
+	case "uuid":
+		return "string"
+	case "string":
+		return "string"
+	case "int":
+		return "int"
+	case "float":
+		return "float64"
+	case "bool":
+		return "bool"
+	case "date", "timestamp":
+		return "time.Time"
+	default:
+		return "string"
+	}
+}
+
 // FuncMap provides template functions for code generation
 // Exported so PatternBasedGenerator can use it
 var FuncMap = template.FuncMap{
-	"ToTitle":        toTitle,
-	"toLower":        strings.ToLower,
-	"toUpper":        strings.ToUpper,
-	"fieldTypeToSQL": fieldTypeToSQL,
-	"fieldName":      fieldNameToGoName,
+	"ToTitle":           toTitle,
+	"toLower":           strings.ToLower,
+	"toUpper":           strings.ToUpper,
+	"fieldTypeToSQL":    fieldTypeToSQL,
+	"fieldName":         fieldNameToGoName,
+	"zeroValue":         zeroValueForType,
+	"semanticTypeToGo":  semanticTypeToGoType,
 }
 
 // Deprecated: use FuncMap instead

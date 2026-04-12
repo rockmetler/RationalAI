@@ -23,9 +23,10 @@ type Entity struct {
 
 // Field represents a property of an entity
 type Field struct {
-	Name     string // e.g., "id", "title"
-	Type     string // e.g., "uuid", "string", "int", "date"
+	Name     string       // e.g., "id", "title"
+	Type     string       // e.g., "uuid", "string", "int", "date"
 	Required bool
+	Rules    []*LogicRule // business rules that affect this field
 }
 
 // Endpoint represents a REST endpoint

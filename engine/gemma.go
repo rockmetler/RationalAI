@@ -20,6 +20,59 @@ type GemmaConfig struct {
 	Timeout   time.Duration // per request timeout
 }
 
+// rawField is used for unmarshaling fields with optional type and rule information from Gemma
+type rawField struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`     // e.g., "string", "int", "bool", "uuid", "date", "timestamp"
+	Required bool   `json:"required"`
+	Rule     *rawRule `json:"rule,omitempty"`
+}
+
+// rawRule is used for unmarshaling business logic rules
+type rawRule struct {
+	Expression string `json:"expression"`
+	TrueValue  string `json:"trueValue"`
+	FalseValue string `json:"falseValue"`
+}
+
+// rawEntity is used for unmarshaling entities with detailed field information
+type rawEntity struct {
+	Name   string      `json:"name"`
+	Fields []*rawField `json:"fields"`
+}
+
+// rawRequest is used for unmarshaling JSON responses from Gemma with field types and rules
+type rawRequest struct {
+	ID          string       `json:"id"`
+	Intent      string       `json:"intent"`
+	Domain      string       `json:"domain"`
+	Language    string       `json:"language"`
+	Entities    []*rawEntity `json:"entities"`
+	Endpoints   []rawEndpoint `json:"endpoints"`
+	Constraints rawConstraints `json:"constraints"`
+	Preferences rawPreferences `json:"preferences"`
+}
+
+// rawEndpoint is used for unmarshaling endpoints
+type rawEndpoint struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Input  string `json:"input"`
+	Output string `json:"output"`
+}
+
+// rawConstraints is used for unmarshaling constraints
+type rawConstraints struct {
+	Hard []string `json:"hard"`
+	Soft []string `json:"soft"`
+}
+
+// rawPreferences is used for unmarshaling preferences
+type rawPreferences struct {
+	Efficiency  float64 `json:"efficiency"`
+	Readability float64 `json:"readability"`
+}
+
 // GemmaParser uses local Gemma for intent parsing
 type GemmaParser struct {
 	config *GemmaConfig
@@ -105,11 +158,18 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 		}
 		debugLog("Cleaned response: %s", resp)
 
-		// Parse JSON response
-		req := &Request{}
-		if err := json.Unmarshal([]byte(resp), req); err != nil {
+		// Parse JSON response into intermediate raw structure first
+		var rawReq rawRequest
+		if err := json.Unmarshal([]byte(resp), &rawReq); err != nil {
 			lastErr = fmt.Errorf("failed to parse as JSON: %v", err)
 			debugLog("JSON parsing failed: %v - will retry", lastErr)
+			continue
+		}
+
+		// Convert raw structure to Request
+		req := g.convertRawToRequest(&rawReq)
+		if req == nil {
+			lastErr = fmt.Errorf("failed to convert raw request")
 			continue
 		}
 		debugLog("Parsed request ID: %s, Intent: %s", req.ID, req.Intent)
@@ -126,6 +186,9 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 
 		// Compute endpoint names from method and path
 		g.populateEndpointNames(req)
+
+		// Apply type inference and extract business rules
+		g.enrichFieldsWithTypeAndRules(req)
 
 		debugLog("Successfully validated request")
 		return req, nil
@@ -207,7 +270,41 @@ func getRequestSchema() map[string]interface{} {
 						"name": map[string]interface{}{"type": "string"},
 						"fields": map[string]interface{}{
 							"type": "array",
-							"items": map[string]interface{}{"type": "object"},
+							"items": map[string]interface{}{
+								"type": "object",
+								"properties": map[string]interface{}{
+									"name": map[string]interface{}{
+										"type": "string",
+									},
+									"type": map[string]interface{}{
+										"type": "string",
+										"enum": []string{"string", "int", "bool", "float", "uuid", "date", "timestamp"},
+										"description": "semantic type of the field",
+									},
+									"required": map[string]interface{}{
+										"type": "boolean",
+									},
+									"rule": map[string]interface{}{
+										"type": "object",
+										"properties": map[string]interface{}{
+											"expression": map[string]interface{}{
+												"type": "string",
+												"description": "boolean condition, e.g. 'Year < 2010'",
+											},
+											"trueValue": map[string]interface{}{
+												"type": "string",
+												"description": "value when condition is true, e.g. 'true' or 'legacy'",
+											},
+											"falseValue": map[string]interface{}{
+												"type": "string",
+												"description": "value when condition is false (empty = no else branch)",
+											},
+										},
+										"description": "optional business rule for computed/validation logic",
+									},
+								},
+								"required": []string{"name"},
+							},
 						},
 					},
 					"required": []string{"name", "fields"},
@@ -393,9 +490,55 @@ func stripMarkdownCodeBlocks(response string) string {
 	return trimmed
 }
 
+// inferFieldType guesses a field's semantic type based on its name
+// Used as a fallback when Gemma doesn't extract type information
+func inferFieldType(name string) string {
+	n := strings.ToLower(name)
+
+	// UUID patterns
+	if n == "id" || strings.HasSuffix(n, "_id") {
+		return "uuid"
+	}
+
+	// Numeric patterns
+	if n == "year" || n == "age" || n == "count" || n == "quantity" || n == "amount" || n == "price" {
+		return "int"
+	}
+
+	// Boolean patterns - prefix and suffix checks
+	if strings.HasPrefix(n, "is_") || strings.HasPrefix(n, "has_") || strings.HasPrefix(n, "can_") {
+		return "bool"
+	}
+	if n == "active" || n == "enabled" || n == "disabled" || n == "verified" || n == "archived" || n == "legacy" || n == "deleted" {
+		return "bool"
+	}
+
+	// Timestamp patterns
+	if strings.HasSuffix(n, "_at") || n == "date" || n == "created" || n == "updated" || n == "modified" || n == "timestamp" {
+		return "timestamp"
+	}
+
+	// Default to string for all other types
+	return "string"
+}
+
+// kindFromExpression infers the LogicRule kind from the expression content
+func kindFromExpression(expr string) string {
+	exprLower := strings.ToLower(expr)
+
+	// Validation if it mentions null/empty/nil/error checks
+	if strings.Contains(exprLower, "null") || strings.Contains(exprLower, "empty") ||
+		strings.Contains(exprLower, "nil") || strings.Contains(exprLower, "error") {
+		return "validation"
+	}
+
+	// Default kind
+	return "computed"
+}
+
 // buildPrompt constructs the prompt for Gemma
 func (g *GemmaParser) buildPrompt(userInput string) string {
-	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go|python|typescript|csharp\",\n  \"entities\": [],\n  \"endpoints\": [],\n  \"constraints\": {\n    \"hard\": [\"must_have_requirements\"],\n    \"soft\": [\"nice_to_have\"]\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nLanguage options: go, python, typescript, csharp (default: go if not mentioned)\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nFor preferences:\n- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)\n- readability: 0.0-1.0 (0=irrelevant, 1=critical)\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
+	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go|python|typescript|csharp\",\n  \"entities\": [\n    {\n      \"name\": \"EntityName\",\n      \"fields\": [\n        {\n          \"name\": \"fieldName\",\n          \"type\": \"string|int|bool|float|uuid|date|timestamp\",\n          \"required\": true,\n          \"rule\": {\n            \"expression\": \"optional: boolean condition like 'Year < 2010'\",\n            \"trueValue\": \"optional: value when true\",\n            \"falseValue\": \"optional: value when false (empty if no else)\"\n          }\n        }\n      ]\n    }\n  ],\n  \"endpoints\": [\n    {\n      \"method\": \"GET|POST|PATCH|DELETE|PUT\",\n      \"path\": \"/resource\",\n      \"input\": \"EntityName or empty\",\n      \"output\": \"EntityName or []EntityName or empty\"\n    }\n  ],\n  \"constraints\": {\n    \"hard\": [\"must_have_requirements\"],\n    \"soft\": [\"nice_to_have\"]\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nField type options: string, int, bool, float, uuid, date, timestamp\n\nBusiness rule example (OPTIONAL):\n- Field: Legacy (bool)\n- Rule: { \"expression\": \"Year < 2010\", \"trueValue\": \"true\", \"falseValue\": \"\" }\n- Means: if year is before 2010, set legacy to true\n\nLanguage options: go, python, typescript, csharp (default: go if not mentioned)\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nFor preferences:\n- efficiency: 0.0-1.0 (0=irrelevant, 1=critical)\n- readability: 0.0-1.0 (0=irrelevant, 1=critical)\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
 }
 
 // buildReprompt constructs a stricter prompt when initial parse failed
@@ -473,5 +616,92 @@ func (po *PromptOptimizer) GetStats() map[string]interface{} {
 		"ambiguous":  ambiguous,
 		"wrong":      wrong,
 		"success_rate": float64(good) / float64(len(po.history)),
+	}
+}
+
+// convertRawToRequest converts the intermediate raw request structure to a Request
+func (g *GemmaParser) convertRawToRequest(raw *rawRequest) *Request {
+	req := &Request{
+		ID:        raw.ID,
+		Intent:    raw.Intent,
+		Domain:    raw.Domain,
+		Language:  raw.Language,
+		Entities:  make([]*Entity, 0),
+		Endpoints: make([]*Endpoint, 0),
+		Constraints: &Constraints{
+			Hard: raw.Constraints.Hard,
+			Soft: raw.Constraints.Soft,
+		},
+		Preferences: &Preferences{
+			Efficiency:  raw.Preferences.Efficiency,
+			Readability: raw.Preferences.Readability,
+		},
+	}
+
+	// Convert entities
+	for _, rawEnt := range raw.Entities {
+		entity := &Entity{
+			Name:   rawEnt.Name,
+			Fields: make([]*Field, 0),
+		}
+
+		// Convert fields
+		for _, rawFld := range rawEnt.Fields {
+			field := &Field{
+				Name:     rawFld.Name,
+				Type:     rawFld.Type,
+				Required: rawFld.Required,
+				Rules:    make([]*LogicRule, 0),
+			}
+
+			// Convert rule if present
+			if rawFld.Rule != nil && rawFld.Rule.Expression != "" && rawFld.Rule.TrueValue != "" {
+				rule := &LogicRule{
+					Kind:       kindFromExpression(rawFld.Rule.Expression),
+					Field:      rawFld.Name,
+					Expression: rawFld.Rule.Expression,
+					TrueValue:  rawFld.Rule.TrueValue,
+					FalseValue: rawFld.Rule.FalseValue,
+				}
+				field.Rules = append(field.Rules, rule)
+			}
+
+			entity.Fields = append(entity.Fields, field)
+		}
+
+		req.Entities = append(req.Entities, entity)
+	}
+
+	// Convert endpoints
+	for _, rawEp := range raw.Endpoints {
+		endpoint := &Endpoint{
+			Method:  rawEp.Method,
+			Path:    rawEp.Path,
+			Accepts: rawEp.Input,
+			Returns: rawEp.Output,
+		}
+		req.Endpoints = append(req.Endpoints, endpoint)
+	}
+
+	return req
+}
+
+// enrichFieldsWithTypeAndRules applies type inference and validates rules
+func (g *GemmaParser) enrichFieldsWithTypeAndRules(req *Request) {
+	for _, entity := range req.Entities {
+		for _, field := range entity.Fields {
+			// Apply type inference if type is empty
+			if field.Type == "" {
+				field.Type = inferFieldType(field.Name)
+				debugLog("Inferred type for %s.%s: %s", entity.Name, field.Name, field.Type)
+			}
+
+			// Validate rules if present
+			for _, rule := range field.Rules {
+				if err := rule.Validate(); err != nil {
+					debugLog("Warning: invalid rule for %s.%s: %v", entity.Name, field.Name, err)
+				}
+			}
+		}
 	}
 }

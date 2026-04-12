@@ -12,6 +12,8 @@ class {{.Name}}:
     """{{.Name}} model"""
     {{range .Fields}}
     {{toLower .Name}}: {{if eq .GoType "string"}}str{{else if eq .GoType "int"}}int{{else if eq .GoType "float"}}float{{else if eq .GoType "date"}}datetime{{else if eq .GoType "uuid"}}str{{else}}Any{{end}}{{if not (eq .GoType "id")}} = None{{end}}
+{{range .Rules}}    # Business logic: {{.Expression}}
+{{end}}
     {{end}}
     id: str = None
 

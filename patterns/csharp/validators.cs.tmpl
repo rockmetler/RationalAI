@@ -19,6 +19,9 @@ namespace RestApi.Validators
             // Validate {{fieldName .Name}} field
             if (string.IsNullOrWhiteSpace(data.{{fieldName .Name}}))
                 return false;
+{{range .Rules}}
+            // Business logic: {{.Expression}}
+{{end}}
 
             {{end}}
             return true;

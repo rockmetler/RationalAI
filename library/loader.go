@@ -96,6 +96,72 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 				pattern.Snippets = append(pattern.Snippets, snippetID)
 			}
 		}
+
+		// Also load logic gate patterns from patterns/{language}/logic/ subdirectory
+		logicPath := filepath.Join(langPath, "logic")
+		logicFiles, err := os.ReadDir(logicPath)
+		if err == nil {
+			// logic directory exists, load snippets
+			for _, file := range logicFiles {
+				if file.IsDir() {
+					continue
+				}
+
+				filename := file.Name()
+				filePath := filepath.Join(logicPath, filename)
+
+				// Skip non-template files
+				if !strings.HasSuffix(filename, ".tmpl") {
+					continue
+				}
+
+				// Extract pattern name from filename (remove extension)
+				patternName := filename
+				for _, ext := range []string{".go.tmpl", ".ts.tmpl", ".py.tmpl", ".cs.tmpl", ".json.tmpl", ".tmpl"} {
+					if strings.HasSuffix(patternName, ext) {
+						patternName = strings.TrimSuffix(patternName, ext)
+						break
+					}
+				}
+
+				// Read file content
+				content, err := os.ReadFile(filePath)
+				if err != nil {
+					return fmt.Errorf("failed to read logic pattern file %s: %w", filePath, err)
+				}
+
+				// Create snippet with "_logic" suffix in ID
+				snippetID := fmt.Sprintf("%s_%s_logic", patternName, language)
+				l.snippets[snippetID] = &Snippet{
+					ID:       snippetID,
+					Language: language,
+					Content:  string(content),
+				}
+
+				// Create or update pattern entry for logic gate patterns
+				logicPatternID := patternName + "_logic"
+				if l.patterns[logicPatternID] == nil {
+					l.patterns[logicPatternID] = &Pattern{
+						ID:           logicPatternID,
+						Name:         strings.Title(strings.ReplaceAll(patternName, "_", " ")) + " (Logic Gate)",
+						Description:  fmt.Sprintf("%s logic gate pattern for %s", patternName, language),
+						Snippets:     make([]string, 0),
+						Dependencies: []string{},
+						Metrics: PatternMetrics{
+							Efficiency:  0.85,
+							Readability: 0.85,
+						},
+					}
+				}
+
+				// Add snippet to pattern if not already there
+				pattern := l.patterns[logicPatternID]
+				if !contains(pattern.Snippets, snippetID) {
+					pattern.Snippets = append(pattern.Snippets, snippetID)
+				}
+			}
+		}
+		// If logic directory doesn't exist, that's okay - logic patterns are optional
 	}
 
 	return nil
