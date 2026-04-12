@@ -51,7 +51,8 @@ func (pg *PatternBasedGenerator) GenerateFromPattern(patternID string, data any)
 // GenerateModelsFromPattern generates models from pattern library
 func (pg *PatternBasedGenerator) GenerateModelsFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
-	entityContexts := ConvertToEntityContexts(entities)
+	// Include logic rule rendering if library is available
+	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
 	return pg.GenerateFromPattern("models", map[string]any{
 		"Entities": entityContexts,
 	})
@@ -69,7 +70,8 @@ func (pg *PatternBasedGenerator) GenerateHandlersFromPattern(endpoints any) (str
 // GenerateSchemaFromPattern generates database schema from pattern library
 func (pg *PatternBasedGenerator) GenerateSchemaFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
-	entityContexts := ConvertToEntityContexts(entities)
+	// Include logic rule rendering if library is available
+	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
 	return pg.GenerateFromPattern("schema", map[string]any{
 		"Entities": entityContexts,
 	})
@@ -78,7 +80,8 @@ func (pg *PatternBasedGenerator) GenerateSchemaFromPattern(entities any) (string
 // GenerateValidatorsFromPattern generates validators from pattern library
 func (pg *PatternBasedGenerator) GenerateValidatorsFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
-	entityContexts := ConvertToEntityContexts(entities)
+	// Include logic rule rendering if library is available
+	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
 	return pg.GenerateFromPattern("validators", map[string]any{
 		"Entities": entityContexts,
 	})
