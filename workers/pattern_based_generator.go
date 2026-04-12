@@ -86,3 +86,20 @@ func (pg *PatternBasedGenerator) GenerateValidatorsFromPattern(entities any) (st
 		"Entities": entityContexts,
 	})
 }
+
+// BuildContext produces the correct template data for a given pattern ID
+// Used by generateFile in orchestrator to avoid duplicating per-pattern logic
+func (pg *PatternBasedGenerator) BuildContext(entities any, endpoints any, patternID string) map[string]any {
+	switch patternID {
+	case "models", "schema", "validators":
+		return map[string]any{
+			"Entities": ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language),
+		}
+	case "handlers":
+		return map[string]any{
+			"Endpoints": ConvertToEndpointContexts(endpoints),
+		}
+	default:
+		return map[string]any{}
+	}
+}

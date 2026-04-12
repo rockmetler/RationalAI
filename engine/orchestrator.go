@@ -875,10 +875,16 @@ func (o *Orchestrator) RegenerateWithEdits(
 ) error {
 	o.logf("=== Regenerate with Edit Preservation ===\n")
 
+	// Ensure language is set
+	if newReq.Language == "" {
+		newReq.Language = "go"
+	}
+
 	// Step 1: Load old generated files from git
 	o.logf("Step 1: Load old generated files\n")
 	oldGenerated := make(map[string]string)
-	for _, filename := range []string{"models.go", "handlers.go", "schema.sql", "main.go"} {
+	affectedFiles := o.getAffectedFilesForLanguage(newReq.Language)
+	for _, filename := range affectedFiles {
 		content, err := o.loadGeneratedFile(filename)
 		if err != nil {
 			o.logf("  Warning: Could not load %s: %v\n", filename, err)
@@ -949,8 +955,19 @@ func (o *Orchestrator) RegenerateWithEdits(
 }
 
 // generateFile generates a single file from the Request
-// Delegates to existing generator workers
+// Uses PatternBasedGenerator with language-aware patterns
 func (o *Orchestrator) generateFile(filename string, req *Request) (string, error) {
+	patternID := patternIDFromFilename(filename)
+
+	// Use PatternBasedGenerator with language-specific patterns
+	pg := workers.NewPatternBasedGenerator(o.lib, req.Language)
+	ctx := pg.BuildContext(req.Entities, req.Endpoints, patternID)
+
+	if content, err := pg.GenerateFromPattern(patternID, ctx); err == nil {
+		return content, nil
+	}
+
+	// Fallback to package-level workers (Go only, for backward compatibility)
 	switch filename {
 	case "models.go":
 		return workers.GenerateModels(req.Entities), nil
@@ -967,6 +984,26 @@ func (o *Orchestrator) generateFile(filename string, req *Request) (string, erro
 	default:
 		return "", fmt.Errorf("unknown file: %s", filename)
 	}
+}
+
+// patternIDFromFilename extracts pattern ID from a filename
+// Examples: "models.go" -> "models", "schema.sql" -> "schema", "models.cs" -> "models"
+func patternIDFromFilename(filename string) string {
+	// Strip extension: models.go -> models, schema.sql -> schema
+	base := strings.TrimSuffix(filename, filepath.Ext(filename))
+	return base
+}
+
+// getAffectedFilesForLanguage returns the list of filenames for core patterns
+// in the target language. Used by RegenerateWithEdits to determine which files
+// need to be regenerated.
+func (o *Orchestrator) getAffectedFilesForLanguage(language string) []string {
+	patterns := []string{"models", "handlers", "schema", "main"}
+	result := make([]string, len(patterns))
+	for i, p := range patterns {
+		result[i] = o.getFilenameForLanguage(p, language)
+	}
+	return result
 }
 
 // loadGeneratedFile loads the last-generated version from git history
