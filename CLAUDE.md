@@ -1,5 +1,7 @@
 # Claude Code Guidelines for RationalAI
 
+**Full system architecture & capabilities:** See [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md)
+
 ## Core Philosophy
 
 **Fix the generator, not the generated code.**

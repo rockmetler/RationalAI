@@ -1,6 +1,10 @@
-# RationalAI: Language-Agnostic Code Generation
+# RationalAI: Pattern-Driven Code Generation with Semantic Editing
 
-**Generate production-ready APIs in any language. Edit with natural language. Preserve your customizations.**
+**LLM for intent. Patterns for code. Zero hallucinations.**
+
+Generate code deterministically from carefully engineered patterns. Keep code sterile (LLM-free). Edit with natural language and preserve your customizations automatically.
+
+🔗 **New to the system?** Start with [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md) for complete architecture & capabilities.
 
 ```
 1️⃣  Generate

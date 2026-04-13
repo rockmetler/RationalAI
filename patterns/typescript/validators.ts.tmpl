@@ -1,3 +1,5 @@
+import { {{range $i, $entity := .Entities}}{{if $i}}, {{end}}{{$entity.Name}}{{end}} } from './models';
+
 {{range .Entities}}
 /**
  * Validate {{.Name}} input
