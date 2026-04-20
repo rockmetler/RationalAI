@@ -166,6 +166,16 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 			continue
 		}
 
+		// Check for pipe-separated values (common Gemma mistake)
+		if g.hasPipeSeparatedValues(&rawReq) {
+			lastErr = fmt.Errorf("response contains pipe-separated values (pick ONE value per field, not multiple)")
+			debugLog("Detected pipe-separated values in response - will retry with stricter prompt")
+			continue
+		}
+
+		// Sanitize raw request as fallback (in case pipes slip through)
+		g.sanitizeRawRequest(&rawReq)
+
 		// Convert raw structure to Request
 		req := g.convertRawToRequest(&rawReq)
 		if req == nil {
@@ -616,6 +626,65 @@ func (po *PromptOptimizer) GetStats() map[string]interface{} {
 		"ambiguous":  ambiguous,
 		"wrong":      wrong,
 		"success_rate": float64(good) / float64(len(po.history)),
+	}
+}
+
+// hasPipeSeparatedValues detects if Gemma included pipe characters in single-choice fields
+func (g *GemmaParser) hasPipeSeparatedValues(raw *rawRequest) bool {
+	// Check language
+	if strings.Contains(raw.Language, "|") {
+		return true
+	}
+
+	// Check field types in entities
+	for _, entity := range raw.Entities {
+		for _, field := range entity.Fields {
+			if strings.Contains(field.Type, "|") {
+				return true
+			}
+		}
+	}
+
+	// Check methods in endpoints
+	for _, endpoint := range raw.Endpoints {
+		if strings.Contains(endpoint.Method, "|") {
+			return true
+		}
+	}
+
+	return false
+}
+
+// sanitizeRawRequest cleans up Gemma responses that include pipe-separated values
+// (e.g., "go|python|typescript" instead of just "go")
+// For single-choice fields, extracts the first value before the pipe
+func (g *GemmaParser) sanitizeRawRequest(raw *rawRequest) {
+	// Clean language field
+	if raw.Language != "" && strings.Contains(raw.Language, "|") {
+		parts := strings.Split(raw.Language, "|")
+		raw.Language = strings.TrimSpace(parts[0])
+		debugLog("Sanitized language: extracted '%s' from pipe-separated value", raw.Language)
+	}
+
+	// Clean entities
+	for _, entity := range raw.Entities {
+		// Clean field types
+		for _, field := range entity.Fields {
+			if field.Type != "" && strings.Contains(field.Type, "|") {
+				parts := strings.Split(field.Type, "|")
+				field.Type = strings.TrimSpace(parts[0])
+				debugLog("Sanitized %s.%s type: extracted '%s' from pipe-separated value", entity.Name, field.Name, field.Type)
+			}
+		}
+	}
+
+	// Clean endpoints
+	for _, endpoint := range raw.Endpoints {
+		if endpoint.Method != "" && strings.Contains(endpoint.Method, "|") {
+			parts := strings.Split(endpoint.Method, "|")
+			endpoint.Method = strings.TrimSpace(parts[0])
+			debugLog("Sanitized method: extracted '%s' from pipe-separated value", endpoint.Method)
+		}
 	}
 }
 
