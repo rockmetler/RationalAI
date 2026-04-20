@@ -179,3 +179,54 @@ func (u *UI) Confirm(question string) bool {
 		fmt.Print("Please enter 'y' or 'n': ")
 	}
 }
+
+// ShowSchema displays all entities and their fields
+func (u *UI) ShowSchema(entities []*SchemaEntity) {
+	if len(entities) == 0 {
+		u.Info("No entities defined")
+		return
+	}
+
+	headers := []string{"Entity", "Field", "Type", "Required"}
+	rows := [][]string{}
+
+	for _, entity := range entities {
+		if len(entity.Fields) == 0 {
+			rows = append(rows, []string{entity.Name, "(no fields)", "", ""})
+		} else {
+			for i, field := range entity.Fields {
+				entityCol := entity.Name
+				if i > 0 {
+					entityCol = ""
+				}
+				required := "no"
+				if field.Required {
+					required = "yes"
+				}
+				rows = append(rows, []string{entityCol, field.Name, field.Type, required})
+			}
+		}
+	}
+
+	u.Table(headers, rows)
+}
+
+// SchemaEntity wraps entity data for schema display
+type SchemaEntity struct {
+	Name   string
+	Fields []*SchemaField
+}
+
+// SchemaField wraps field data for schema display
+type SchemaField struct {
+	Name     string
+	Type     string
+	Required bool
+}
+
+// SchemaCommand reads a schema review command from stdin
+func (u *UI) SchemaCommand() string {
+	fmt.Print("\nschema> ")
+	response, _ := u.reader.ReadString('\n')
+	return strings.TrimSpace(response)
+}

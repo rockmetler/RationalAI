@@ -131,7 +131,12 @@ func (g *GemmaParser) IsAvailable() bool {
 // Generate implements the LLMClient interface
 // Sends a raw prompt to Gemma and returns the response text
 func (g *GemmaParser) Generate(prompt string) (string, error) {
-	return g.callOllama(prompt)
+	start := time.Now()
+	resp, err := g.callOllama(prompt)
+	duration := time.Since(start)
+	fmt.Fprintf(os.Stderr, "[GEMMA] Generate() completed in %.2fs\n", duration.Seconds())
+	debugLog("Generate() completed in %.2fs", duration.Seconds())
+	return resp, err
 }
 
 // Parse sends user input to Gemma and returns a Request
@@ -139,6 +144,7 @@ func (g *GemmaParser) Generate(prompt string) (string, error) {
 func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 	const maxRetries = 5
 	var lastErr error
+	parseStart := time.Now()
 
 	for attempt := 0; attempt <= maxRetries; attempt++ {
 		debugLog("Parse attempt %d/%d", attempt+1, maxRetries+1)
@@ -150,9 +156,14 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 		}
 		debugLog("Built prompt (length=%d)", len(prompt))
 
+		callStart := time.Now()
 		resp, err := g.callOllama(prompt)
+		callDuration := time.Since(callStart)
+		fmt.Fprintf(os.Stderr, "[GEMMA] Ollama call (attempt %d) completed in %.2fs\n", attempt+1, callDuration.Seconds())
+		debugLog("Ollama call completed in %.2fs", callDuration.Seconds())
 		if err != nil {
 			lastErr = err
+			fmt.Fprintf(os.Stderr, "[GEMMA] Ollama call failed: %v\n", err)
 			debugLog("Ollama call failed: %v", err)
 			continue
 		}
@@ -222,9 +233,15 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 		g.enrichFieldsWithTypeAndRules(req)
 
 		debugLog("Successfully validated request")
+		totalDuration := time.Since(parseStart)
+		fmt.Fprintf(os.Stderr, "[GEMMA] Parse() completed successfully in %.2fs (attempt %d/%d)\n", totalDuration.Seconds(), attempt+1, maxRetries+1)
+		debugLog("Parse() completed successfully in %.2fs (attempt %d/%d)", totalDuration.Seconds(), attempt+1, maxRetries+1)
 		return req, nil
 	}
 
+	totalDuration := time.Since(parseStart)
+	fmt.Fprintf(os.Stderr, "[GEMMA] Parse() failed after %.2fs and %d attempts\n", totalDuration.Seconds(), maxRetries+1)
+	debugLog("Parse() failed after %.2fs and %d attempts", totalDuration.Seconds(), maxRetries+1)
 	return nil, fmt.Errorf("Gemma parsing failed after %d attempts: %w", maxRetries+1, lastErr)
 }
 
@@ -845,4 +862,55 @@ func (g *GemmaParser) enrichFieldsWithTypeAndRules(req *Request) {
 			}
 		}
 	}
+}
+
+// EnrichEntity asks Gemma to suggest additional fields for an entity in a given domain
+func (g *GemmaParser) EnrichEntity(entity *Entity, domain string) ([]*Field, error) {
+	enrichStart := time.Now()
+	debugLog("EnrichEntity() starting for %s (domain: %s)", entity.Name, domain)
+
+	if entity == nil || len(entity.Fields) == 0 {
+		return nil, fmt.Errorf("entity must have at least one field to enrich")
+	}
+
+	// Collect existing field names
+	existingNames := make([]string, len(entity.Fields))
+	for i, f := range entity.Fields {
+		existingNames[i] = f.Name
+	}
+	existingList := strings.Join(existingNames, ", ")
+
+	prompt := fmt.Sprintf(`You are enriching the "%s" entity for a %s system.
+
+Existing fields: %s
+
+Suggest 3-5 additional meaningful fields for this entity. Return ONLY a JSON array with no explanation:
+[{"name": "fieldName", "type": "string|int|float|bool|uuid|date|timestamp"}]`, entity.Name, domain, existingList)
+
+	response, err := g.Generate(prompt)
+	if err != nil {
+		return nil, fmt.Errorf("enrichment request failed: %w", err)
+	}
+
+	// Parse JSON response
+	var newFields []*rawField
+	decoder := json.NewDecoder(strings.NewReader(response))
+	if err := decoder.Decode(&newFields); err != nil {
+		return nil, fmt.Errorf("failed to parse enrichment response: %w", err)
+	}
+
+	// Convert rawField to Field
+	fields := make([]*Field, len(newFields))
+	for i, rf := range newFields {
+		fields[i] = &Field{
+			Name:     rf.Name,
+			Type:     rf.Type,
+			Required: rf.Required,
+		}
+	}
+
+	enrichDuration := time.Since(enrichStart)
+	fmt.Fprintf(os.Stderr, "[GEMMA] EnrichEntity() completed in %.2fs (added %d fields)\n", enrichDuration.Seconds(), len(fields))
+	debugLog("EnrichEntity() completed in %.2fs (added %d fields)", enrichDuration.Seconds(), len(fields))
+	return fields, nil
 }

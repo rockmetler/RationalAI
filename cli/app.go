@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"codegen/engine"
@@ -78,6 +79,13 @@ func (a *App) Run() error {
 	}
 
 	a.UI.Success(fmt.Sprintf("Created request: %s", req.ID))
+
+	// Step 1b: Review & refine schema
+	a.UI.Section("Step 1b: Review Schema")
+	if err := a.reviewSchema(req); err != nil {
+		a.UI.Error(fmt.Sprintf("Schema review failed: %v", err))
+		return err
+	}
 
 	// Step 2: Find options
 	a.UI.Section("Step 2: Finding Architecture Options")
@@ -434,5 +442,142 @@ func (a *App) cleanupBinaries(projectPath string) {
 		if err := os.Remove(path); err == nil {
 			a.UI.Success(fmt.Sprintf("Cleaned up %s", binary))
 		}
+	}
+}
+
+// reviewSchema presents the inferred schema to the user for review and refinement
+func (a *App) reviewSchema(req *engine.Request) error {
+	for {
+		// Convert to display format
+		displayEntities := make([]*SchemaEntity, len(req.Entities))
+		for i, e := range req.Entities {
+			displayFields := make([]*SchemaField, len(e.Fields))
+			for j, f := range e.Fields {
+				displayFields[j] = &SchemaField{
+					Name:     f.Name,
+					Type:     f.Type,
+					Required: f.Required,
+				}
+			}
+			displayEntities[i] = &SchemaEntity{
+				Name:   e.Name,
+				Fields: displayFields,
+			}
+		}
+
+		a.UI.ShowSchema(displayEntities)
+		fmt.Println("\nCommands: ok | add entity <Name> | add field <Entity> <Field> <Type>")
+		fmt.Println("          remove entity <Name> | remove field <Entity> <Field>")
+		fmt.Println("          enrich <Entity> | enrich all | help")
+
+		cmd := a.UI.SchemaCommand()
+		if cmd == "" || cmd == "ok" || cmd == "done" || cmd == "approve" {
+			return nil
+		}
+
+		parts := strings.Fields(cmd)
+		if len(parts) == 0 {
+			continue
+		}
+
+		switch {
+		case parts[0] == "help":
+			fmt.Println("\nAvailable commands:")
+			fmt.Println("  ok              - Approve schema and proceed to architecture selection")
+			fmt.Println("  add entity <Name> - Add a new entity")
+			fmt.Println("  add field <Entity> <Field> <Type> - Add a field to an entity")
+			fmt.Println("  remove entity <Name> - Remove an entity")
+			fmt.Println("  remove field <Entity> <Field> - Remove a field from an entity")
+			fmt.Println("  enrich <Entity> - Ask Gemma to add fields to an entity")
+			fmt.Println("  enrich all      - Ask Gemma to enrich all entities")
+
+		case len(parts) >= 3 && parts[0] == "add" && parts[1] == "entity":
+			name := parts[2]
+			req.AddEntity(name)
+			a.UI.Success(fmt.Sprintf("Added entity: %s", name))
+
+		case len(parts) >= 5 && parts[0] == "add" && parts[1] == "field":
+			entityName := parts[2]
+			fieldName := parts[3]
+			fieldType := parts[4]
+			entity := req.GetEntity(entityName)
+			if entity == nil {
+				a.UI.Error(fmt.Sprintf("Entity '%s' not found", entityName))
+				continue
+			}
+			entity.AddField(fieldName, fieldType)
+			a.UI.Success(fmt.Sprintf("Added field %s (%s) to %s", fieldName, fieldType, entityName))
+
+		case len(parts) >= 3 && parts[0] == "remove" && parts[1] == "entity":
+			name := parts[2]
+			req.RemoveEntity(name)
+			a.UI.Success(fmt.Sprintf("Removed entity: %s", name))
+
+		case len(parts) >= 4 && parts[0] == "remove" && parts[1] == "field":
+			entityName := parts[2]
+			fieldName := parts[3]
+			entity := req.GetEntity(entityName)
+			if entity == nil {
+				a.UI.Error(fmt.Sprintf("Entity '%s' not found", entityName))
+				continue
+			}
+			entity.RemoveField(fieldName)
+			a.UI.Success(fmt.Sprintf("Removed field %s from %s", fieldName, entityName))
+
+		case parts[0] == "enrich" && len(parts) >= 2:
+			if parts[1] == "all" {
+				for _, e := range req.Entities {
+					a.enrichEntity(req, e)
+				}
+			} else {
+				entityName := parts[1]
+				entity := req.GetEntity(entityName)
+				if entity == nil {
+					a.UI.Error(fmt.Sprintf("Entity '%s' not found", entityName))
+					continue
+				}
+				a.enrichEntity(req, entity)
+			}
+
+		default:
+			a.UI.Info("Unknown command. Type 'help' for available commands.")
+		}
+	}
+}
+
+// enrichEntity calls Gemma to add more fields to an entity
+func (a *App) enrichEntity(req *engine.Request, entity *engine.Entity) {
+	if a.Parser == nil {
+		a.UI.Info("Gemma not available - cannot enrich entities")
+		return
+	}
+
+	// Type assert to check if Parser supports enrichment
+	gemmaParser, ok := a.Parser.(*engine.GemmaParser)
+	if !ok {
+		a.UI.Info("Current parser does not support enrichment")
+		return
+	}
+
+	start := time.Now()
+	a.UI.Info(fmt.Sprintf("Enriching %s entity...", entity.Name))
+	newFields, err := gemmaParser.EnrichEntity(entity, req.Domain)
+	if err != nil {
+		a.UI.Error(fmt.Sprintf("Enrichment failed: %v", err))
+		return
+	}
+
+	added := 0
+	for _, f := range newFields {
+		if entity.GetField(f.Name) == nil {
+			entity.Fields = append(entity.Fields, f)
+			added++
+		}
+	}
+	duration := time.Since(start)
+	if added > 0 {
+		a.UI.Success(fmt.Sprintf("Added %d fields to %s (%.2fs)", added, entity.Name, duration.Seconds()))
+	} else {
+		a.UI.Info(fmt.Sprintf("No new fields to add for %s (%.2fs)", entity.Name, duration.Seconds()))
 	}
 }
