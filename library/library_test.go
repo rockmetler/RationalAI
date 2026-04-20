@@ -207,3 +207,4 @@ func TestArchitectureComposition(t *testing.T) {
 		}
 	}
 }
+

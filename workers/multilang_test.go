@@ -3,6 +3,9 @@ package workers
 import (
 	"strings"
 	"testing"
+	"text/template"
+
+	"codegen/library"
 )
 
 // TestMultiLanguageGeneration verifies that same Request generates appropriate code for different languages
@@ -120,4 +123,82 @@ func TestLanguageFieldInRequest(t *testing.T) {
 	// Verify that we can import Request from engine package
 	// This test just verifies compilation - the actual Request struct is in engine package
 	t.Log("Language and Architecture fields exist in Request struct")
+}
+
+// TestAllTemplatesCompile verifies that every template snippet parses without errors
+// This ensures broken templates are caught immediately, not silently during generation
+func TestAllTemplatesCompile(t *testing.T) {
+	lib := library.NewWithDiskPatterns("../patterns")
+
+	for snippetID, snippet := range lib.GetAllSnippets() {
+		t.Run(snippetID, func(t *testing.T) {
+			// Attempt to parse each snippet as a template
+			_, err := template.New(snippetID).Funcs(FuncMap).Parse(snippet.Content)
+			if err != nil {
+				t.Errorf("Template %s failed to parse: %v", snippetID, err)
+			}
+		})
+	}
+}
+
+// TestAllTemplatesRender verifies that every template renders without panics
+// This catches templates that parse but fail at execution time
+func TestAllTemplatesRender(t *testing.T) {
+	lib := library.NewWithDiskPatterns("../patterns")
+
+	// Comprehensive fixture data matching what generation produces
+	// This must cover all template variable shapes: top-level (handlers, models),
+	// logic rule data, config/main data, etc.
+	fixtureData := map[string]interface{}{
+		"Entities": []*EntityContext{
+			{
+				Name: "TestEntity",
+				Fields: []*FieldContext{
+					{Name: "id", GoType: "string", ZeroValue: `""`},
+					{Name: "title", GoType: "string", ZeroValue: `""`},
+				},
+			},
+		},
+		"Endpoints": []*EndpointContext{
+			{Name: "List", Method: "GET", Path: "/items"},
+			{Name: "Create", Method: "POST", Path: "/items"},
+		},
+		"Fields": []*FieldContext{
+			{Name: "id", GoType: "string", ZeroValue: `""`},
+		},
+		"Name":        "TestEntity",
+		"ProjectName": "test-project",
+		"Expression":  "test",
+		"TrueValue":   "true",
+		"FalseValue":  "false",
+		"Snippet":     "test",
+		"Field":       "id",  // Logic templates expect Field as string
+		"DatabaseName": "testdb",
+		"HandlerName":  "ListItems",
+		"TableName":    "items",
+		"CustomType":   "VARCHAR(255)",
+	}
+
+	for snippetID, snippet := range lib.GetAllSnippets() {
+		t.Run(snippetID, func(t *testing.T) {
+			// Parse and render the template
+			tmpl, err := template.New(snippetID).Funcs(FuncMap).Parse(snippet.Content)
+			if err != nil {
+				t.Fatalf("Failed to parse %s: %v", snippetID, err)
+			}
+
+			var buf strings.Builder
+			err = tmpl.Execute(&buf, fixtureData)
+			if err != nil {
+				t.Errorf("Template %s failed to render: %v", snippetID, err)
+			}
+
+			// Verify output is not empty for non-test templates
+			// (test/logic templates often render to empty strings with minimal fixture data)
+			output := strings.TrimSpace(buf.String())
+			if output == "" && !strings.Contains(snippetID, "logic") && !strings.Contains(snippetID, "test") {
+				t.Logf("Warning: Template %s produced empty output with fixture data", snippetID)
+			}
+		})
+	}
 }

@@ -111,6 +111,11 @@ func (l *Library) GetSnippets(ids []string) []*Snippet {
 	return result
 }
 
+// GetAllSnippets returns all snippets in the library
+func (l *Library) GetAllSnippets() map[string]*Snippet {
+	return l.snippets
+}
+
 // registerPatterns defines all available patterns
 func (l *Library) registerPatterns() {
 	l.patterns["postgres_schema"] = &Pattern{
