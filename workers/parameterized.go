@@ -15,20 +15,25 @@ import (
 // ConvertToEntityContexts converts entities to template contexts
 // Uses reflection to handle any type that has Name and Fields
 func ConvertToEntityContexts(entities any) []*EntityContext {
-	return convertToEntityContextsInternal(entities, nil, "")
+	return convertToEntityContextsInternal(entities, nil, "", nil)
 }
 
 // ConvertToEntityContextsWithLogic converts entities to template contexts and renders logic rule snippets
 // Provides lib and language to render logic rule snippets for business rules
 func ConvertToEntityContextsWithLogic(entities any, lib *library.Library, language string) []*EntityContext {
+	return ConvertToEntityContextsWithLogicAndMatcher(entities, lib, language, nil)
+}
+
+// ConvertToEntityContextsWithLogicAndMatcher is like ConvertToEntityContextsWithLogic but accepts a matcher
+func ConvertToEntityContextsWithLogicAndMatcher(entities any, lib *library.Library, language string, matcher LogicPatternMatcher) []*EntityContext {
 	if lib == nil || language == "" {
 		return ConvertToEntityContexts(entities)
 	}
-	return convertToEntityContextsInternal(entities, lib, language)
+	return convertToEntityContextsInternal(entities, lib, language, matcher)
 }
 
 // convertToEntityContextsInternal is the internal implementation
-func convertToEntityContextsInternal(entities any, lib *library.Library, language string) []*EntityContext {
+func convertToEntityContextsInternal(entities any, lib *library.Library, language string, matcher LogicPatternMatcher) []*EntityContext {
 	if entities == nil {
 		return make([]*EntityContext, 0)
 	}
@@ -93,7 +98,7 @@ func convertToEntityContextsInternal(entities any, lib *library.Library, languag
 						if rulesField.IsValid() && rulesField.Kind() == reflect.Slice {
 							for j := 0; j < rulesField.Len(); j++ {
 								ruleItem := rulesField.Index(j).Interface()
-								ruleLRC := renderLogicRuleSnippet(ruleItem, lib, language)
+								ruleLRC := renderLogicRuleSnippet(ruleItem, lib, language, matcher)
 								if ruleLRC != nil {
 									fc.Rules = append(fc.Rules, ruleLRC)
 								}
@@ -306,9 +311,72 @@ func fieldTypeToSQL(goType string) string {
 	}
 }
 
+// selectLogicPatternID chooses the best logic gate pattern for a rule
+// Uses the matcher if available, otherwise falls back to simple heuristic
+func selectLogicPatternID(matcher LogicPatternMatcher, ruleItem interface{}, expression string, hasElse bool, prefs interface{}) string {
+	// If no matcher, use simple heuristic
+	if matcher == nil {
+		if hasElse {
+			return "if_else"
+		}
+		return "simple_if"
+	}
+
+	// Call matcher.Match which returns *ScoredLogicPattern
+	// We need to use reflection since we can't import engine package
+	matchResult := matcher.Match(ruleItem, countConditions(expression), hasElse, prefs)
+	if matchResult == nil {
+		// Fallback to heuristic
+		if hasElse {
+			return "if_else"
+		}
+		return "simple_if"
+	}
+
+	// Extract patternID from the result using reflection
+	// Result is *ScoredLogicPattern which has Pattern field
+	resultVal := reflect.ValueOf(matchResult)
+	if resultVal.Kind() == reflect.Ptr {
+		resultVal = resultVal.Elem()
+	}
+
+	patternField := resultVal.FieldByName("Pattern")
+	if patternField.IsValid() {
+		patternVal := patternField
+		if patternVal.Kind() == reflect.Ptr {
+			patternVal = patternVal.Elem()
+		}
+		idField := patternVal.FieldByName("ID")
+		if idField.IsValid() {
+			return idField.String()
+		}
+	}
+
+	// Fallback to heuristic if reflection fails
+	if hasElse {
+		return "if_else"
+	}
+	return "simple_if"
+}
+
+// countConditions estimates the number of conditions in an expression
+// Simple heuristic: count logical operators
+func countConditions(expression string) int {
+	lower := strings.ToLower(expression)
+	count := 1 // At least one condition
+
+	// Count logical operators as indicators of multiple conditions
+	count += strings.Count(lower, " and ")
+	count += strings.Count(lower, " or ")
+	count += strings.Count(lower, " && ")
+	count += strings.Count(lower, " || ")
+
+	return count
+}
+
 // renderLogicRuleSnippet renders a logic rule into language-specific code
 // Uses reflection to extract rule data without importing engine package (avoids circular import)
-func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language string) *LogicRuleContext {
+func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language string, matcher LogicPatternMatcher) *LogicRuleContext {
 	if lib == nil || ruleItem == nil {
 		return nil
 	}
@@ -342,12 +410,8 @@ func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language
 		falseVal = falseValField.String()
 	}
 
-	// Heuristic pattern selection: for now, just use simple_if
-	// In a full implementation, this would use LogicPatternMatcher
-	patternID := "simple_if"
-	if falseVal != "" && trueVal != "" {
-		patternID = "if_else"
-	}
+	// Use LogicPatternMatcher if available, otherwise fall back to heuristic
+	patternID := selectLogicPatternID(matcher, ruleItem, expr, falseVal != "", nil)
 
 	// Load snippet template from library
 	snippetID := fmt.Sprintf("%s_%s_logic", patternID, language)

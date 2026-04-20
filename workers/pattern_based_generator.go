@@ -8,10 +8,17 @@ import (
 	"codegen/library"
 )
 
+// LogicPatternMatcher is an interface for matching business rules to logic gate patterns
+// This avoids circular imports while allowing engine.LogicPatternMatcher to be used
+type LogicPatternMatcher interface {
+	Match(rule interface{}, numConditions int, hasElse bool, prefs interface{}) interface{} // returns *ScoredLogicPattern
+}
+
 // PatternBasedGenerator generates code using loaded pattern libraries
 type PatternBasedGenerator struct {
-	lib      *library.Library
+	lib     *library.Library
 	language string
+	matcher LogicPatternMatcher // optional matcher for logic pattern selection
 }
 
 // NewPatternBasedGenerator creates a generator that uses pattern libraries
@@ -19,7 +26,14 @@ func NewPatternBasedGenerator(lib *library.Library, language string) *PatternBas
 	return &PatternBasedGenerator{
 		lib:      lib,
 		language: language,
+		matcher:  nil,
 	}
+}
+
+// WithLogicMatcher sets the logic pattern matcher for this generator
+func (pg *PatternBasedGenerator) WithLogicMatcher(matcher LogicPatternMatcher) *PatternBasedGenerator {
+	pg.matcher = matcher
+	return pg
 }
 
 // GenerateFromPattern generates code from a pattern template
@@ -52,7 +66,7 @@ func (pg *PatternBasedGenerator) GenerateFromPattern(patternID string, data any)
 func (pg *PatternBasedGenerator) GenerateModelsFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
 	// Include logic rule rendering if library is available
-	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
+	entityContexts := ConvertToEntityContextsWithLogicAndMatcher(entities, pg.lib, pg.language, pg.matcher)
 	return pg.GenerateFromPattern("models", map[string]any{
 		"Entities": entityContexts,
 	})
@@ -71,7 +85,7 @@ func (pg *PatternBasedGenerator) GenerateHandlersFromPattern(endpoints any) (str
 func (pg *PatternBasedGenerator) GenerateSchemaFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
 	// Include logic rule rendering if library is available
-	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
+	entityContexts := ConvertToEntityContextsWithLogicAndMatcher(entities, pg.lib, pg.language, pg.matcher)
 	return pg.GenerateFromPattern("schema", map[string]any{
 		"Entities": entityContexts,
 	})
@@ -81,7 +95,7 @@ func (pg *PatternBasedGenerator) GenerateSchemaFromPattern(entities any) (string
 func (pg *PatternBasedGenerator) GenerateValidatorsFromPattern(entities any) (string, error) {
 	// Convert entities to EntityContext for template rendering
 	// Include logic rule rendering if library is available
-	entityContexts := ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language)
+	entityContexts := ConvertToEntityContextsWithLogicAndMatcher(entities, pg.lib, pg.language, pg.matcher)
 	return pg.GenerateFromPattern("validators", map[string]any{
 		"Entities": entityContexts,
 	})
@@ -93,7 +107,7 @@ func (pg *PatternBasedGenerator) BuildContext(entities any, endpoints any, patte
 	switch patternID {
 	case "models", "schema", "validators":
 		return map[string]any{
-			"Entities": ConvertToEntityContextsWithLogic(entities, pg.lib, pg.language),
+			"Entities": ConvertToEntityContextsWithLogicAndMatcher(entities, pg.lib, pg.language, pg.matcher),
 		}
 	case "handlers":
 		return map[string]any{

@@ -16,6 +16,34 @@ import (
 	"codegen/workers"
 )
 
+// LogicMatcherAdapter adapts engine.LogicPatternMatcher to workers.LogicPatternMatcher interface
+type LogicMatcherAdapter struct {
+	matcher *LogicPatternMatcher
+	prefs   *Preferences
+}
+
+// Match implements workers.LogicPatternMatcher
+func (a *LogicMatcherAdapter) Match(rule interface{}, numConditions int, hasElse bool, prefs interface{}) interface{} {
+	// If prefs provided, use it; otherwise use adapter's default
+	prefsToUse := a.prefs
+	if prefs != nil {
+		if p, ok := prefs.(*Preferences); ok {
+			prefsToUse = p
+		}
+	}
+
+	// Extract LogicRule from interface{} using reflection if needed
+	var logicRule *LogicRule
+	if lr, ok := rule.(*LogicRule); ok {
+		logicRule = lr
+	} else {
+		// Can't convert, return nil
+		return nil
+	}
+
+	return a.matcher.Match(logicRule, numConditions, hasElse, prefsToUse)
+}
+
 // Orchestrator executes workers and assembles output
 type Orchestrator struct {
 	ProjectPath string
@@ -197,6 +225,14 @@ func (o *Orchestrator) generateFiles(req *Request) error {
 // For true language-agnosticism, no hardcoded code generation - patterns only
 func (o *Orchestrator) generateFilesWithPatterns(req *Request) map[string]string {
 	pg := workers.NewPatternBasedGenerator(o.lib, req.Language)
+
+	// Wire logic pattern matcher for intelligent pattern selection
+	registry := NewLogicPatternRegistry()
+	engineMatcher := registry.GetMatcher()
+	// Wrap in adapter to satisfy workers.LogicPatternMatcher interface
+	adapter := &LogicMatcherAdapter{matcher: engineMatcher, prefs: req.Preferences}
+	pg.WithLogicMatcher(adapter)
+
 	files := make(map[string]string)
 
 	// Check pattern availability and provide guidance if any are missing
