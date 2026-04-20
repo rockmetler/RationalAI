@@ -1,6 +1,7 @@
 package library
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -164,6 +165,13 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 		// If logic directory doesn't exist, that's okay - logic patterns are optional
 	}
 
+	// Pass 3: load architectures from architectures.yaml
+	archFile := filepath.Join(patternsDir, "architectures.yaml")
+	if data, err := os.ReadFile(archFile); err == nil {
+		l.loadArchitecturesFromYAML(data)
+	}
+	// If architectures.yaml doesn't exist, that's okay - built-in architectures are available
+
 	return nil
 }
 
@@ -171,6 +179,100 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 func (l *Library) GetSnippetForLanguage(patternID, language string) *Snippet {
 	snippetID := fmt.Sprintf("%s_%s", patternID, language)
 	return l.GetSnippet(snippetID)
+}
+
+// loadArchitecturesFromYAML parses architectures.yaml and registers them
+// YAML format:
+// architectures:
+//   - id: rest_simple
+//     name: Simple REST API
+//     description: ...
+//     patterns: [postgres_schema, validation, ...]
+func (l *Library) loadArchitecturesFromYAML(data []byte) error {
+	// Parse as JSON (YAML is a superset of JSON)
+	var config struct {
+		Architectures []struct {
+			ID          string   `json:"id"`
+			Name        string   `json:"name"`
+			Description string   `json:"description"`
+			Patterns    []string `json:"patterns"`
+		} `json:"architectures"`
+	}
+
+	// Try JSON parsing
+	if err := json.Unmarshal(data, &config); err == nil {
+		// Successfully parsed as JSON
+		for _, arch := range config.Architectures {
+			l.architectures[arch.ID] = &Architecture{
+				ID:          arch.ID,
+				Name:        arch.Name,
+				Description: arch.Description,
+				Patterns:    arch.Patterns,
+			}
+		}
+		return nil
+	}
+
+	// Try YAML parsing via manual key-value extraction (simple YAML subset)
+	// Parse simple key: value YAML without full parser dependency
+	return l.loadArchitecturesFromSimpleYAML(string(data))
+}
+
+// loadArchitecturesFromSimpleYAML parses a simple subset of YAML
+// This handles the basic structure without requiring an external YAML parser
+func (l *Library) loadArchitecturesFromSimpleYAML(content string) error {
+	lines := strings.Split(content, "\n")
+	var currentArch *Architecture
+	var inPatterns bool
+
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+
+		// Skip empty lines and comments
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+
+		// Detect architecture block
+		if strings.HasPrefix(line, "- id:") {
+			// Save previous if exists
+			if currentArch != nil && currentArch.ID != "" {
+				l.architectures[currentArch.ID] = currentArch
+			}
+			// Start new architecture
+			currentArch = &Architecture{}
+			inPatterns = false
+			id := strings.TrimPrefix(line, "- id:")
+			currentArch.ID = strings.TrimSpace(id)
+			continue
+		}
+
+		if currentArch == nil {
+			continue
+		}
+
+		// Parse fields
+		if strings.HasPrefix(line, "name:") {
+			currentArch.Name = strings.TrimSpace(strings.TrimPrefix(line, "name:"))
+		} else if strings.HasPrefix(line, "description:") {
+			currentArch.Description = strings.TrimSpace(strings.TrimPrefix(line, "description:"))
+		} else if strings.HasPrefix(line, "patterns:") {
+			inPatterns = true
+		} else if inPatterns && strings.HasPrefix(line, "- ") {
+			pattern := strings.TrimPrefix(line, "- ")
+			currentArch.Patterns = append(currentArch.Patterns, strings.TrimSpace(pattern))
+		} else if inPatterns && !strings.HasPrefix(line, "-") && !strings.HasPrefix(line, " ") {
+			// End of patterns block
+			inPatterns = false
+		}
+	}
+
+	// Save last architecture
+	if currentArch != nil && currentArch.ID != "" {
+		l.architectures[currentArch.ID] = currentArch
+	}
+
+	return nil
 }
 
 // helper function

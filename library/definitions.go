@@ -116,6 +116,15 @@ func (l *Library) GetAllSnippets() map[string]*Snippet {
 	return l.snippets
 }
 
+// ListArchitectures returns all architectures in the library
+func (l *Library) ListArchitectures() []*Architecture {
+	result := make([]*Architecture, 0, len(l.architectures))
+	for _, arch := range l.architectures {
+		result = append(result, arch)
+	}
+	return result
+}
+
 // registerPatterns defines all available patterns
 func (l *Library) registerPatterns() {
 	l.patterns["postgres_schema"] = &Pattern{

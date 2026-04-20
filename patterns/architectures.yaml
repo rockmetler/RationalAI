@@ -1,0 +1,9 @@
+architectures:
+  - id: rest_simple
+    name: Simple REST API
+    description: Stateless REST API backed by PostgreSQL with validation
+    patterns:
+      - postgres_schema
+      - validation
+      - error_handling
+      - rest_handlers
