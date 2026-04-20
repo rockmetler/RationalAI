@@ -1,0 +1,74 @@
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type WorkerJob struct {
+	ID    string
+	Type  string
+	Data  map[string]interface{}
+	Retry int
+}
+
+type WorkerState struct {
+	Running bool
+	Queue   []*WorkerJob
+}
+
+func (w *WorkerState) Process() error {
+	for w.Running {
+		if len(w.Queue) == 0 {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+
+		job := w.Queue[0]
+		w.Queue = w.Queue[1:]
+
+		if job == nil {
+			continue
+		}
+
+		if job.Retry > 3 {
+			fmt.Printf("Job %s exhausted retries\n", job.ID)
+			continue
+		}
+
+		if err := w.executeJob(job); err != nil {
+			job.Retry++
+			if job.Retry <= 3 {
+				fmt.Printf("Job %s retry %d: %v\n", job.ID, job.Retry, err)
+				w.Queue = append(w.Queue, job)
+			} else {
+				fmt.Printf("Job %s failed permanently: %v\n", job.ID, err)
+			}
+			continue
+		}
+
+		fmt.Printf("Job %s completed\n", job.ID)
+	}
+	return nil
+}
+
+func (w *WorkerState) executeJob(job *WorkerJob) error {
+	if job.Type == "" {
+		return fmt.Errorf("job type empty")
+	}
+
+	switch job.Type {
+	case "process":
+		if data, ok := job.Data["content"].(string); ok && data != "" {
+			return nil
+		}
+		return fmt.Errorf("invalid process data")
+	case "validate":
+		if data, ok := job.Data["value"]; ok && data != nil {
+			return nil
+		}
+		return fmt.Errorf("invalid validate data")
+	default:
+		return fmt.Errorf("unknown job type: %s", job.Type)
+	}
+}

@@ -7,3 +7,19 @@ architectures:
       - validation
       - error_handling
       - rest_handlers
+
+  - id: crud_minimal
+    name: Minimal CRUD
+    description: Lightweight CRUD with direct handler-to-DB calls, no middleware
+    patterns:
+      - postgres_schema
+      - rest_handlers
+
+  - id: event_worker
+    name: Event Worker
+    description: Background worker processing queue with retry logic and state transitions
+    patterns:
+      - postgres_schema
+      - validation
+      - error_handling
+      - rest_handlers
