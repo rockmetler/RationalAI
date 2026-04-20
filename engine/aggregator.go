@@ -3,6 +3,8 @@ package engine
 import (
 	"fmt"
 	"sort"
+
+	"codegen/library"
 )
 
 // AggregationOption represents a candidate architecture+patterns combination
@@ -21,6 +23,7 @@ type AggregationOption struct {
 type LibraryProvider interface {
 	GetArchitecture(id string) interface{}
 	GetPattern(id string) interface{}
+	ListArchitectures() []*library.Architecture
 }
 
 // Aggregator finds and scores architecture options
@@ -44,47 +47,60 @@ func (a *Aggregator) FindOptions(req *Request) ([]*AggregationOption, error) {
 		return nil, ErrConstraintViolation("no architecture matches hard constraints")
 	}
 
-	// For MVP: only one architecture (rest_simple)
-	arch := a.Library.GetArchitecture("rest_simple")
-	if arch == nil {
-		return nil, ErrNotFound("architecture rest_simple")
+	// Get all available architectures from library
+	// (dynamically loaded from disk or code-defined)
+	architectures := a.Library.ListArchitectures()
+	if len(architectures) == 0 {
+		return nil, ErrNotFound("no architectures available")
 	}
 
-	// Extract architecture data from interface
-	var patterns []string
-	if av, ok := arch.(map[string]interface{}); ok {
-		if p, ok := av["Patterns"].([]string); ok {
-			patterns = p
+	// If a specific architecture was requested, filter to just that one
+	if req.Architecture != "" {
+		var filtered []*library.Architecture
+		for _, arch := range architectures {
+			if arch.ID == req.Architecture {
+				filtered = append(filtered, arch)
+				break
+			}
 		}
+		if len(filtered) == 0 {
+			return nil, ErrNotFound("architecture " + req.Architecture)
+		}
+		architectures = filtered
 	}
 
-	// Score the option
-	score := a.scoreOption(patterns, req)
+	// Score and rank all available architectures
+	var options []*AggregationOption
+	for rank, arch := range architectures {
+		// Score the architecture based on its patterns
+		score := a.scoreOption(arch.Patterns, req)
 
-	option := &AggregationOption{
-		Rank:         1,
-		Architecture: "rest_simple",
-		Patterns:     patterns,
-		Score:        score,
-		Reasoning:    a.generateReasoning(req, score),
-		EstimatedLOC: 450,
-		Files: []string{
-			"main.go",
-			"handlers.go",
-			"db.go",
-			"models.go",
-			"validators.go",
-			"errors.go",
-			"handlers_test.go",
-			"schema.sql",
-			"go.mod",
-		},
+		option := &AggregationOption{
+			Rank:         rank + 1,
+			Architecture: arch.ID,
+			Patterns:     arch.Patterns,
+			Score:        score,
+			Reasoning:    a.generateReasoning(req, score),
+			EstimatedLOC: 450, // TODO: calculate per architecture
+		}
+
+		// Build dependency map
+		option.DependsOn = a.buildDependencyMap(arch.Patterns)
+
+		options = append(options, option)
 	}
 
-	// Build dependency map
-	option.DependsOn = a.buildDependencyMap(patterns)
+	// Sort by score (highest first)
+	sort.Slice(options, func(i, j int) bool {
+		return options[i].Score > options[j].Score
+	})
 
-	return []*AggregationOption{option}, nil
+	// Re-rank after sorting
+	for i := range options {
+		options[i].Rank = i + 1
+	}
+
+	return options, nil
 }
 
 // matchesConstraints checks if request constraints are satisfiable
