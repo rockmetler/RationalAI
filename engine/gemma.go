@@ -191,6 +191,13 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 			continue
 		}
 
+		// Check for duplicate endpoints
+		if g.hasDuplicateEndpoints(req) {
+			lastErr = fmt.Errorf("request contains duplicate endpoints (each endpoint method+path must be unique)")
+			debugLog("Detected duplicate endpoints - will retry with stricter prompt")
+			continue
+		}
+
 		// Normalize entity names for code generation (singularize and capitalize)
 		g.normalizeEntityNames(req)
 
@@ -627,6 +634,20 @@ func (po *PromptOptimizer) GetStats() map[string]interface{} {
 		"wrong":      wrong,
 		"success_rate": float64(good) / float64(len(po.history)),
 	}
+}
+
+// hasDuplicateEndpoints checks if the request has multiple endpoints with the same method+path
+func (g *GemmaParser) hasDuplicateEndpoints(req *Request) bool {
+	seen := make(map[string]bool)
+	for _, ep := range req.Endpoints {
+		key := ep.Method + " " + ep.Path
+		if seen[key] {
+			debugLog("Detected duplicate endpoint: %s %s", ep.Method, ep.Path)
+			return true
+		}
+		seen[key] = true
+	}
+	return false
 }
 
 // hasPipeSeparatedValues detects if Gemma included pipe characters in single-choice fields
