@@ -161,6 +161,32 @@ func zeroValueForType(goType string) string {
 	}
 }
 
+// toCamelCase converts field names to camelCase (for TypeScript/JavaScript)
+// Examples: "user_id" -> "userId", "firstName" -> "firstName", "LAST_NAME" -> "lastName"
+func toCamelCase(name string) string {
+	if len(name) == 0 {
+		return name
+	}
+
+	// Replace underscores/hyphens with spaces, then split
+	name = strings.ReplaceAll(name, "_", " ")
+	name = strings.ReplaceAll(name, "-", " ")
+
+	// Split on spaces and CamelCase boundaries
+	parts := strings.Fields(name)
+	if len(parts) == 0 {
+		return name
+	}
+
+	// First word is lowercase, rest are title case
+	result := strings.ToLower(parts[0])
+	for _, part := range parts[1:] {
+		result += toTitle(part)
+	}
+
+	return result
+}
+
 // fieldNameToGoName converts semantic field names to idiomatic Go field names
 // Special case: "id" -> "ID" (acronyms are all caps in Go)
 func fieldNameToGoName(name string) string {
@@ -199,6 +225,7 @@ var FuncMap = template.FuncMap{
 	"toUpper":           strings.ToUpper,
 	"fieldTypeToSQL":    fieldTypeToSQL,
 	"fieldName":         fieldNameToGoName,
+	"camelCase":         toCamelCase,
 	"zeroValue":         zeroValueForType,
 	"semanticTypeToGo":  semanticTypeToGoType,
 }

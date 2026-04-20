@@ -1,6 +1,6 @@
 {{range .Entities}}
 export interface {{.Name}} {
-{{range .Fields}}  {{fieldName .Name}}: string;
+{{range .Fields}}  {{camelCase .Name}}: string;
 {{range .Rules}}  // Business logic: {{.Expression}}
 {{end}}
 {{end}}  createdAt: Date;
