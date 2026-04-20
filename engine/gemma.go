@@ -198,6 +198,20 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 			continue
 		}
 
+		// Check for collapsed entities (entity names listed as string fields)
+		if g.hasCollapsedEntities(req) {
+			lastErr = fmt.Errorf("request has collapsed entities (entity names as string fields instead of separate entities)")
+			debugLog("Detected collapsed entities - will retry with stricter prompt")
+			continue
+		}
+
+		// Check for too-few fields per entity (shallow entities)
+		if g.hasTooFewFields(req) {
+			lastErr = fmt.Errorf("request entities lack depth (each entity needs at least 3 fields with real domain names)")
+			debugLog("Detected shallow entities - will retry with stricter prompt")
+			continue
+		}
+
 		// Normalize entity names for code generation (singularize and capitalize)
 		g.normalizeEntityNames(req)
 
@@ -280,13 +294,16 @@ func getRequestSchema() map[string]interface{} {
 			},
 			"entities": map[string]interface{}{
 				"type": "array",
-				"minItems": 1,
+				"minItems": 2,
+				"description": "At least 2 entities (one per distinct domain concept). NEVER collapse entity names into string fields.",
 				"items": map[string]interface{}{
 					"type": "object",
 					"properties": map[string]interface{}{
 						"name": map[string]interface{}{"type": "string"},
 						"fields": map[string]interface{}{
 							"type": "array",
+							"minItems": 3,
+							"description": "At least 3 meaningful fields per entity (NOT placeholder names)",
 							"items": map[string]interface{}{
 								"type": "object",
 								"properties": map[string]interface{}{
@@ -320,7 +337,7 @@ func getRequestSchema() map[string]interface{} {
 										"description": "optional business rule for computed/validation logic",
 									},
 								},
-								"required": []string{"name"},
+								"required": []string{"name", "type"},
 							},
 						},
 					},
@@ -555,12 +572,12 @@ func kindFromExpression(expr string) string {
 
 // buildPrompt constructs the prompt for Gemma
 func (g *GemmaParser) buildPrompt(userInput string) string {
-	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go\",\n  \"entities\": [\n    {\n      \"name\": \"EntityName\",\n      \"fields\": [\n        {\n          \"name\": \"fieldName\",\n          \"type\": \"string\",\n          \"required\": true,\n          \"rule\": {\n            \"expression\": \"optional: boolean condition like 'Year < 2010'\",\n            \"trueValue\": \"optional: value when true\",\n            \"falseValue\": \"optional: value when false (empty if no else)\"\n          }\n        }\n      ]\n    }\n  ],\n  \"endpoints\": [\n    {\n      \"method\": \"GET\",\n      \"path\": \"/resource\",\n      \"input\": \"\",\n      \"output\": \"EntityName\"\n    }\n  ],\n  \"constraints\": {\n    \"hard\": [],\n    \"soft\": []\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nIMPORTANT CHOICES (pick ONE for each field, not multiple):\n- language: CHOOSE ONE: go, python, typescript, csharp\n- field type: CHOOSE ONE: string, int, bool, float, uuid, date, timestamp\n- method: CHOOSE ONE: GET, POST, PATCH, DELETE, PUT\n\nFor endpoint output, use:\n- Single entity: \"Task\"\n- Array of entities: \"[]Task\"\n- Empty response: \"empty\"\n\nBusiness rule example (OPTIONAL):\n- Field: Legacy (bool)\n- Rule: { \"expression\": \"Year < 2010\", \"trueValue\": \"true\", \"falseValue\": \"\" }\n- Means: if year is before 2010, set legacy to true\n\nFor constraints, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- DO NOT use backticks or triple backticks\n- Return ONLY the raw JSON object, nothing else.", userInput)
+	return fmt.Sprintf("You are a code generation intent parser. Extract structured intent from user input.\n\nUser intent: \"%s\"\n\nRespond ONLY with valid JSON (no explanation) matching this schema:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go\",\n  \"entities\": [\n    {\n      \"name\": \"Product\",\n      \"fields\": [\n        {\"name\": \"id\", \"type\": \"uuid\", \"required\": true},\n        {\"name\": \"title\", \"type\": \"string\", \"required\": true},\n        {\"name\": \"price\", \"type\": \"float\", \"required\": true},\n        {\"name\": \"inStock\", \"type\": \"bool\", \"required\": true}\n      ]\n    },\n    {\n      \"name\": \"Order\",\n      \"fields\": [\n        {\"name\": \"id\", \"type\": \"uuid\", \"required\": true},\n        {\"name\": \"customerId\", \"type\": \"uuid\", \"required\": true},\n        {\"name\": \"totalPrice\", \"type\": \"float\", \"required\": true},\n        {\"name\": \"status\", \"type\": \"string\", \"required\": true},\n        {\"name\": \"createdAt\", \"type\": \"date\", \"required\": true}\n      ]\n    }\n  ],\n  \"endpoints\": [\n    {\"method\": \"GET\", \"path\": \"/products\", \"input\": \"\", \"output\": \"[]Product\"},\n    {\"method\": \"POST\", \"path\": \"/orders\", \"input\": \"Order\", \"output\": \"Order\"}\n  ],\n  \"constraints\": {\"hard\": [], \"soft\": []},\n  \"preferences\": {\"efficiency\": 0.7, \"readability\": 0.8}\n}\n\nCRITICAL REQUIREMENTS FOR ENTITIES:\n1. Create ONE entity per distinct domain concept (minimum 2 entities for any real domain)\n2. Each entity MUST have at least 3 meaningful fields with real domain-specific names\n3. NEVER list entity names as string fields on another entity\n   - WRONG: type DomainModel struct { Customer string; Order string }\n   - RIGHT: type Customer struct { Name string; Email string; ... } type Order struct { CustomerId uuid; Total float; ... }\n4. Use realistic field names (brand, price, customerId, serialNumber) — NOT placeholder names like \"fieldName\"\n5. Include varied field types (string, uuid, int, float, bool, date, timestamp) for richness\n\nFor endpoint output, use:\n- Single entity: \"Product\"\n- Array of entities: \"[]Order\"\n- Empty response: \"empty\"\n\nFOR CONSTRAINTS, use these patterns:\n- Hard: PostgreSQL, MongoDB, stateless, no_external_auth\n- Soft: sub_second_response, minimal_dependencies\n\nIMPORTANT:\n- DO NOT wrap the JSON in markdown code blocks\n- DO NOT include any text before or after the JSON\n- Return ONLY the raw JSON object, nothing else.", userInput)
 }
 
 // buildReprompt constructs a stricter prompt when initial parse failed
 func (g *GemmaParser) buildReprompt(userInput string, lastErr error) string {
-	return fmt.Sprintf("You are a code generation intent parser. The previous response had an issue: %v\n\nPlease try again. Extract structured intent from this user input: \"%s\"\n\nCRITICAL REQUIREMENTS:\n1. Output ONLY raw JSON - NO MARKDOWN, NO BACKTICKS, NO TEXT BEFORE OR AFTER\n2. DO NOT use pipe characters (|) or pipes in field values\n3. DO NOT use triple backticks or any backticks\n4. For single-choice fields, pick ONE value only (not multiple values)\n5. The JSON must be valid and parseable\n6. MUST include at least one entity in the \"entities\" array (required field)\n7. MUST include at least one endpoint in the \"endpoints\" array (required field)\n8. MUST include \"language\" field: pick ONE of go, python, typescript, csharp\n9. MUST use \"method\" as ONE of: GET, POST, PATCH, DELETE, PUT (not multiple)\n\nSchema to match exactly:\n{\n  \"id\": \"req_1678945678\",\n  \"intent\": \"what they want to build\",\n  \"domain\": \"problem domain\",\n  \"language\": \"go\",\n  \"entities\": [{\"name\": \"EntityName\", \"fields\": [{\"name\": \"fieldName\", \"type\": \"string\", \"required\": true}]}],\n  \"endpoints\": [{\"method\": \"GET\", \"path\": \"/path\", \"input\": \"\", \"output\": \"EntityName\"}],\n  \"constraints\": {\n    \"hard\": [],\n    \"soft\": []\n  },\n  \"preferences\": {\n    \"efficiency\": 0.7,\n    \"readability\": 0.8\n  }\n}\n\nValid field types: string, int, bool, float, uuid, date, timestamp (pick ONE per field, not multiple)\nValid methods: GET, POST, PATCH, DELETE, PUT (pick ONE per endpoint, not multiple)\nValid languages: go, python, typescript, csharp (pick ONE, not multiple)\n\nStart the response with exactly one '{' and end with exactly one '}'.", lastErr, userInput)
+	return fmt.Sprintf("You are a code generation intent parser. The previous response had an issue: %v\n\nPlease try again. Extract structured intent from this user input: \"%s\"\n\nCRITICAL REQUIREMENTS:\n1. Output ONLY raw JSON - NO MARKDOWN, NO BACKTICKS, NO TEXT BEFORE OR AFTER\n2. DO NOT use pipe characters (|) or pipes in field values\n3. DO NOT use triple backticks or any backticks\n4. For single-choice fields, pick ONE value only (not multiple values)\n5. The JSON must be valid and parseable\n6. MUST include AT LEAST 2 entities in the \"entities\" array (one per domain concept)\n7. MUST include AT LEAST 3 fields per entity with real domain-specific field names\n8. NEVER list entity names as string fields on another entity (WRONG: {\"name\": \"DomainModel\", \"fields\": [{\"name\": \"Customer\", \"type\": \"string\"}]})\n9. MUST include at least one endpoint in the \"endpoints\" array (required field)\n10. MUST include \"language\" field: pick ONE of go, python, typescript, csharp\n11. MUST use \"method\" as ONE of: GET, POST, PATCH, DELETE, PUT (not multiple)\n\nGOOD Example (what we want):\n{\n  \"entities\": [\n    {\"name\": \"Product\", \"fields\": [{\"name\": \"id\", \"type\": \"uuid\"}, {\"name\": \"title\", \"type\": \"string\"}, {\"name\": \"price\", \"type\": \"float\"}]},\n    {\"name\": \"Order\", \"fields\": [{\"name\": \"id\", \"type\": \"uuid\"}, {\"name\": \"customerId\", \"type\": \"uuid\"}, {\"name\": \"totalPrice\", \"type\": \"float\"}, {\"name\": \"status\", \"type\": \"string\"}]}\n  ]\n}\n\nBAD Example (what NOT to do):\n{\n  \"entities\": [\n    {\"name\": \"DomainModel\", \"fields\": [{\"name\": \"Product\", \"type\": \"string\"}, {\"name\": \"Order\", \"type\": \"string\"}]}\n  ]\n}\n\nValid field types: string, int, bool, float, uuid, date, timestamp (pick ONE per field, not multiple)\nValid methods: GET, POST, PATCH, DELETE, PUT (pick ONE per endpoint, not multiple)\nValid languages: go, python, typescript, csharp (pick ONE, not multiple)\n\nStart the response with exactly one '{' and end with exactly one '}'.", lastErr, userInput)
 }
 
 // PromptOptimizer improves prompts over time (future feature)
@@ -634,6 +651,40 @@ func (po *PromptOptimizer) GetStats() map[string]interface{} {
 		"wrong":      wrong,
 		"success_rate": float64(good) / float64(len(po.history)),
 	}
+}
+
+// hasCollapsedEntities detects when Gemma lists entity names as string fields on another entity
+// Example (bad): type DomainModel { Customer string; Order string; InventoryItem string }
+// This indicates Gemma collapsed multiple concepts into one entity
+func (g *GemmaParser) hasCollapsedEntities(req *Request) bool {
+	entityNames := make(map[string]bool)
+	for _, e := range req.Entities {
+		entityNames[strings.ToLower(e.Name)] = true
+	}
+
+	// Check if any field name matches an entity name
+	for _, e := range req.Entities {
+		for _, f := range e.Fields {
+			fieldNameLower := strings.ToLower(f.Name)
+			if entityNames[fieldNameLower] {
+				debugLog("Detected collapsed entity: field '%s' matches entity name '%s'", f.Name, fieldNameLower)
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// hasTooFewFields detects entities that lack depth (fewer than 3 fields)
+func (g *GemmaParser) hasTooFewFields(req *Request) bool {
+	for _, e := range req.Entities {
+		if len(e.Fields) < 3 {
+			debugLog("Detected shallow entity: '%s' has only %d fields (need at least 3)", e.Name, len(e.Fields))
+			return true
+		}
+	}
+	return false
 }
 
 // hasDuplicateEndpoints checks if the request has multiple endpoints with the same method+path
