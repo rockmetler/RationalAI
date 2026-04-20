@@ -78,6 +78,8 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 
 			// Create pattern if it doesn't exist yet
 			if l.patterns[patternName] == nil {
+				// Compute complexity from template content
+				complexity := computeTemplateComplexity(string(content))
 				l.patterns[patternName] = &Pattern{
 					ID:           patternName,
 					Name:         strings.Title(strings.ReplaceAll(patternName, "_", " ")),
@@ -85,8 +87,9 @@ func (l *Library) LoadFromDisk(patternsDir string) error {
 					Snippets:     make([]string, 0),
 					Dependencies: []string{},
 					Metrics: PatternMetrics{
-						Efficiency:  0.85,
-						Readability: 0.85,
+						Efficiency:          0.85,
+						Readability:         0.85,
+						CognitiveComplexity: complexity,
 					},
 				}
 			}
@@ -273,6 +276,56 @@ func (l *Library) loadArchitecturesFromSimpleYAML(content string) error {
 	}
 
 	return nil
+}
+
+// computeTemplateComplexity analyzes template structure and returns complexity score 0-1
+// Lower is simpler. Counts conditionals, loops, and nesting depth.
+func computeTemplateComplexity(content string) float64 {
+	lower := strings.ToLower(content)
+
+	// Count complexity tokens
+	ifCount := strings.Count(lower, "{{if")
+	elseCount := strings.Count(lower, "{{else")
+	rangeCount := strings.Count(lower, "{{range")
+	withCount := strings.Count(lower, "{{with")
+
+	// Detect nesting (rough heuristic: look for patterns like {{if...{{if)
+	nestingBonus := 0
+	lines := strings.Split(content, "\n")
+	for i, line := range lines {
+		if strings.Contains(strings.ToLower(line), "{{if") || strings.Contains(strings.ToLower(line), "{{range") {
+			// Check if next non-empty lines are also conditional
+			for j := i + 1; j < i+5 && j < len(lines); j++ {
+				if strings.TrimSpace(lines[j]) == "" {
+					continue
+				}
+				if strings.Contains(strings.ToLower(lines[j]), "{{if") ||
+					strings.Contains(strings.ToLower(lines[j]), "{{range") {
+					nestingBonus += 2
+				}
+				break
+			}
+		}
+	}
+
+	// Total complexity score
+	// Base: count of control structures
+	// Bonus: nesting
+	totalTokens := float64(ifCount + elseCount + rangeCount + withCount + nestingBonus)
+
+	// Normalize to 0-1 range (empirically, complex templates have 10-40 tokens)
+	// Simple templates have 0-2 tokens
+	complexity := totalTokens / 40.0
+
+	// Clamp to 0-1
+	if complexity > 1.0 {
+		complexity = 1.0
+	}
+	if complexity < 0.0 {
+		complexity = 0.0
+	}
+
+	return complexity
 }
 
 // helper function

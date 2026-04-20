@@ -19,8 +19,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    1,
 		HasElse:     false,
 		Metrics: LogicMetrics{
-			Efficiency:  0.95,
-			Readability: 0.95,
+			Efficiency:          0.95,
+			Readability:         0.95,
+			CognitiveComplexity: 0.1,
 		},
 	})
 
@@ -31,8 +32,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    1,
 		HasElse:     true,
 		Metrics: LogicMetrics{
-			Efficiency:  0.90,
-			Readability: 0.90,
+			Efficiency:          0.90,
+			Readability:         0.90,
+			CognitiveComplexity: 0.2,
 		},
 	})
 
@@ -43,8 +45,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    1,
 		HasElse:     true,
 		Metrics: LogicMetrics{
-			Efficiency:  0.95,
-			Readability: 0.75,
+			Efficiency:          0.95,
+			Readability:         0.75,
+			CognitiveComplexity: 0.1,
 		},
 	})
 
@@ -55,8 +58,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    1,
 		HasElse:     false,
 		Metrics: LogicMetrics{
-			Efficiency:  0.90,
-			Readability: 0.95,
+			Efficiency:          0.90,
+			Readability:         0.95,
+			CognitiveComplexity: 0.15,
 		},
 	})
 
@@ -67,8 +71,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    -1, // unlimited
 		HasElse:     true,
 		Metrics: LogicMetrics{
-			Efficiency:  0.85,
-			Readability: 0.90,
+			Efficiency:          0.85,
+			Readability:         0.90,
+			CognitiveComplexity: 0.3,
 		},
 	})
 
@@ -79,8 +84,9 @@ func NewLogicPatternRegistry() *LogicPatternRegistry {
 		MaxConds:    -1, // unlimited
 		HasElse:     false,
 		Metrics: LogicMetrics{
-			Efficiency:  0.80,
-			Readability: 0.85,
+			Efficiency:          0.80,
+			Readability:         0.85,
+			CognitiveComplexity: 0.25,
 		},
 	})
 

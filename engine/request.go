@@ -46,8 +46,9 @@ type Constraints struct {
 
 // Preferences represents user scoring preferences
 type Preferences struct {
-	Efficiency  float64 // 0.0-1.0 (default 0.5)
-	Readability float64 // 0.0-1.0 (default 0.5)
+	Efficiency          float64 // 0.0-1.0 (default 0.33)
+	Readability         float64 // 0.0-1.0 (default 0.33)
+	Complexity          float64 // 0.0-1.0 (default 0.33) - prefer simpler (lower complexity)
 }
 
 // NewRequest creates a request with sensible defaults
@@ -64,8 +65,9 @@ func NewRequest(id, intent, domain string) *Request {
 			Soft: make([]string, 0),
 		},
 		Preferences: &Preferences{
-			Efficiency:  0.5,
-			Readability: 0.5,
+			Efficiency:  0.33,
+			Readability: 0.33,
+			Complexity:  0.33,
 		},
 	}
 }

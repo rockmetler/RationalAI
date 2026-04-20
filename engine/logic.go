@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// LogicMetrics represents efficiency and readability scores for a logic pattern
+// LogicMetrics represents efficiency, readability, and complexity scores for a logic pattern
 type LogicMetrics struct {
-	Efficiency  float64 // 0-1
-	Readability float64 // 0-1
+	Efficiency          float64 // 0-1
+	Readability         float64 // 0-1
+	CognitiveComplexity float64 // 0-1, lower is simpler
 }
 
 // LogicRule represents an extracted business rule attached to a field
@@ -109,18 +110,20 @@ func (m *LogicPatternMatcher) findCandidates(numConditions int, hasElse bool) []
 // scorePattern applies user preferences to pattern metrics
 func (m *LogicPatternMatcher) scorePattern(pattern *LogicGatePattern, prefs *Preferences) float64 {
 	if prefs == nil {
-		prefs = &Preferences{Efficiency: 0.5, Readability: 0.5}
+		prefs = &Preferences{Efficiency: 0.33, Readability: 0.33, Complexity: 0.33}
 	}
 
-	totalPref := prefs.Efficiency + prefs.Readability
+	totalPref := prefs.Efficiency + prefs.Readability + prefs.Complexity
 	if totalPref == 0 {
 		totalPref = 1.0
 	}
 
 	effWeight := prefs.Efficiency / totalPref
 	readWeight := prefs.Readability / totalPref
+	complexWeight := prefs.Complexity / totalPref
 
-	return (effWeight * pattern.Metrics.Efficiency) + (readWeight * pattern.Metrics.Readability)
+	// Complexity is inverted: lower is better
+	return (effWeight * pattern.Metrics.Efficiency) + (readWeight * pattern.Metrics.Readability) + (complexWeight * (1 - pattern.Metrics.CognitiveComplexity))
 }
 
 // PatternHint suggests which pattern might be best for a rule based on keywords in the expression

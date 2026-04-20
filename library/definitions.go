@@ -18,10 +18,11 @@ type Pattern struct {
 	Metrics      PatternMetrics
 }
 
-// PatternMetrics describes how a pattern scores on efficiency and readability
+// PatternMetrics describes how a pattern scores on efficiency, readability, and complexity
 type PatternMetrics struct {
-	Efficiency  float64 // 0-1, higher is faster/more efficient
-	Readability float64 // 0-1, higher is more readable
+	Efficiency          float64 // 0-1, higher is faster/more efficient
+	Readability         float64 // 0-1, higher is more readable
+	CognitiveComplexity float64 // 0-1, lower is simpler (inverted for scoring)
 }
 
 // Snippet is a code template with substitution placeholders
@@ -134,8 +135,9 @@ func (l *Library) registerPatterns() {
 		Snippets:     []string{"db_connection", "db_models"},
 		Dependencies: []string{},
 		Metrics: PatternMetrics{
-			Efficiency:  0.9,
-			Readability: 0.8,
+			Efficiency:          0.9,
+			Readability:         0.8,
+			CognitiveComplexity: 0.2, // Low: just setup
 		},
 	}
 
@@ -146,8 +148,9 @@ func (l *Library) registerPatterns() {
 		Snippets:     []string{"rest_handler", "rest_router", "rest_main"},
 		Dependencies: []string{"postgres_schema", "validation", "error_handling"},
 		Metrics: PatternMetrics{
-			Efficiency:  0.85,
-			Readability: 0.85,
+			Efficiency:          0.85,
+			Readability:         0.85,
+			CognitiveComplexity: 0.5, // Medium: routing, error handling
 		},
 	}
 
@@ -158,8 +161,9 @@ func (l *Library) registerPatterns() {
 		Snippets:     []string{"validators"},
 		Dependencies: []string{},
 		Metrics: PatternMetrics{
-			Efficiency:  0.8,
-			Readability: 0.9,
+			Efficiency:          0.8,
+			Readability:         0.9,
+			CognitiveComplexity: 0.4, // Medium-low: conditionals for validation
 		},
 	}
 
@@ -170,8 +174,9 @@ func (l *Library) registerPatterns() {
 		Snippets:     []string{"errors"},
 		Dependencies: []string{},
 		Metrics: PatternMetrics{
-			Efficiency:  0.95,
-			Readability: 0.85,
+			Efficiency:          0.95,
+			Readability:         0.85,
+			CognitiveComplexity: 0.3, // Low-medium: type definitions
 		},
 	}
 }

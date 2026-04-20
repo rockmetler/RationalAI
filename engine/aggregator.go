@@ -140,6 +140,7 @@ func (a *Aggregator) matchesConstraints(constraints *Constraints) bool {
 func (a *Aggregator) scoreOption(patterns []string, req *Request) float64 {
 	var totalEfficiency float64
 	var totalReadability float64
+	var totalComplexity float64
 	var count float64
 
 	// Score each pattern
@@ -166,6 +167,9 @@ func (a *Aggregator) scoreOption(patterns []string, req *Request) float64 {
 		if read, ok := metricsMap["Readability"].(float64); ok {
 			totalReadability += read
 		}
+		if complexity, ok := metricsMap["CognitiveComplexity"].(float64); ok {
+			totalComplexity += complexity
+		}
 		count++
 	}
 
@@ -175,23 +179,27 @@ func (a *Aggregator) scoreOption(patterns []string, req *Request) float64 {
 
 	avgEfficiency := totalEfficiency / count
 	avgReadability := totalReadability / count
+	avgComplexity := totalComplexity / count
 
 	// Apply user preferences
 	prefs := req.Preferences
 	if prefs == nil {
-		prefs = &Preferences{Efficiency: 0.5, Readability: 0.5}
+		prefs = &Preferences{Efficiency: 0.33, Readability: 0.33, Complexity: 0.33}
 	}
 
 	// Normalize preferences to sum to 1
-	totalPref := prefs.Efficiency + prefs.Readability
+	totalPref := prefs.Efficiency + prefs.Readability + prefs.Complexity
 	if totalPref == 0 {
 		totalPref = 1
 	}
 
 	effWeight := prefs.Efficiency / totalPref
 	readWeight := prefs.Readability / totalPref
+	complexWeight := prefs.Complexity / totalPref
 
-	return effWeight*avgEfficiency + readWeight*avgReadability
+	// Complexity is inverted: lower score (simpler) is better
+	// So we use (1 - avgComplexity) in the calculation
+	return effWeight*avgEfficiency + readWeight*avgReadability + complexWeight*(1-avgComplexity)
 }
 
 // generateReasoning creates a human-readable explanation of the score
