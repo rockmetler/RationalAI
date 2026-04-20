@@ -123,7 +123,9 @@ func (a *App) Run() error {
 	a.UI.Section("Step 4: Generating Code")
 
 	start := time.Now()
-	projectPath := filepath.Join(os.TempDir(), "rationalai-"+req.ID)
+	// Create unique directory for each generation (includes timestamp to avoid collisions)
+	timestamp := time.Now().Format("20060102-150405")
+	projectPath := filepath.Join(os.TempDir(), fmt.Sprintf("rationalai-%s-%s", req.ID, timestamp))
 	orch := engine.NewOrchestrator(projectPath, req.ID, selectedOpt.Architecture, selectedOpt.Patterns)
 
 	if err := orch.Execute(req, selectedOpt); err != nil {
