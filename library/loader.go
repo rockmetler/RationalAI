@@ -189,6 +189,7 @@ func (l *Library) GetSnippetForLanguage(patternID, language string) *Snippet {
 // architectures:
 //   - id: rest_simple
 //     name: Simple REST API
+//     verb: CRUD
 //     description: ...
 //     patterns: [postgres_schema, validation, ...]
 func (l *Library) loadArchitecturesFromYAML(data []byte) error {
@@ -197,6 +198,7 @@ func (l *Library) loadArchitecturesFromYAML(data []byte) error {
 		Architectures []struct {
 			ID          string   `json:"id"`
 			Name        string   `json:"name"`
+			Verb        string   `json:"verb"`
 			Description string   `json:"description"`
 			Patterns    []string `json:"patterns"`
 		} `json:"architectures"`
@@ -209,6 +211,7 @@ func (l *Library) loadArchitecturesFromYAML(data []byte) error {
 			l.architectures[arch.ID] = &Architecture{
 				ID:          arch.ID,
 				Name:        arch.Name,
+				Verb:        arch.Verb,
 				Description: arch.Description,
 				Patterns:    arch.Patterns,
 			}
@@ -257,6 +260,8 @@ func (l *Library) loadArchitecturesFromSimpleYAML(content string) error {
 		// Parse fields
 		if strings.HasPrefix(line, "name:") {
 			currentArch.Name = strings.TrimSpace(strings.TrimPrefix(line, "name:"))
+		} else if strings.HasPrefix(line, "verb:") {
+			currentArch.Verb = strings.TrimSpace(strings.TrimPrefix(line, "verb:"))
 		} else if strings.HasPrefix(line, "description:") {
 			currentArch.Description = strings.TrimSpace(strings.TrimPrefix(line, "description:"))
 		} else if strings.HasPrefix(line, "patterns:") {

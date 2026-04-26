@@ -2,13 +2,28 @@ package engine
 
 import "strings"
 
+// RequestVerb represents the architectural intent/pattern of the API
+type RequestVerb string
+
+const (
+	VerbCRUD        RequestVerb = "CRUD"         // Create/Read/Update/Delete on entities
+	VerbQuery       RequestVerb = "QUERY"        // Read-heavy, filtering, search, aggregation
+	VerbEventDriven RequestVerb = "EVENT_DRIVEN" // React to events, pub/sub, async
+	VerbWorker      RequestVerb = "WORKER"       // Background jobs, queues, retry
+	VerbRealTime    RequestVerb = "REAL_TIME"    // WebSockets, live updates, subscriptions
+	VerbStreaming   RequestVerb = "STREAMING"    // High-throughput data streams, pipelines
+	VerbGraph       RequestVerb = "GRAPH"        // Complex relationships, nested queries
+	VerbMicroservice RequestVerb = "MICROSERVICE" // Service-to-service, API gateway
+)
+
 // Request represents a code generation request (post-LLM)
 type Request struct {
 	ID           string
 	Intent       string
 	Domain       string
-	Language     string // e.g., "go", "typescript", "python"
-	Architecture string // e.g., "rest_simple" - determines which patterns to use
+	Language     string    // e.g., "go", "typescript", "python"
+	Architecture string    // e.g., "rest_simple" - determines which patterns to use
+	Verb         RequestVerb // e.g., "CRUD", "WORKER" - architectural intent
 	Entities     []*Entity
 	Endpoints    []*Endpoint
 	Constraints  *Constraints
@@ -58,6 +73,7 @@ func NewRequest(id, intent, domain string) *Request {
 		Intent:    intent,
 		Domain:    domain,
 		Language:  "go", // Default to Go for backward compatibility; can be overridden for language-agnostic generation
+		Verb:      VerbCRUD, // Default to CRUD; should be overridden by LLM intent extraction
 		Entities:  make([]*Entity, 0),
 		Endpoints: make([]*Endpoint, 0),
 		Constraints: &Constraints{
@@ -194,6 +210,7 @@ func (r *Request) Clone() *Request {
 		Domain:       r.Domain,
 		Language:     r.Language,
 		Architecture: r.Architecture,
+		Verb:         r.Verb,
 		Entities:     make([]*Entity, len(r.Entities)),
 		Endpoints:    make([]*Endpoint, len(r.Endpoints)),
 		Constraints: &Constraints{

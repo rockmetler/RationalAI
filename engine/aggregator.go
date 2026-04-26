@@ -54,6 +54,23 @@ func (a *Aggregator) FindOptions(req *Request) ([]*AggregationOption, error) {
 		return nil, ErrNotFound("no architectures available")
 	}
 
+	// Filter by Verb (architectural intent) if specified
+	if req.Verb != "" && req.Verb != VerbCRUD { // VerbCRUD is default, skip filter if not meaningful
+		var verbFiltered []*library.Architecture
+		for _, arch := range architectures {
+			if arch.Verb == string(req.Verb) {
+				verbFiltered = append(verbFiltered, arch)
+			}
+		}
+		// If we have verb-matched architectures, use them; otherwise fall back to all
+		// This allows graceful degradation if no architectures match a rare verb
+		if len(verbFiltered) > 0 {
+			architectures = verbFiltered
+		} else if req.Verb != VerbCRUD {
+			return nil, ErrNotFound(fmt.Sprintf("no architectures available for verb %s", req.Verb))
+		}
+	}
+
 	// If a specific architecture was requested, filter to just that one
 	if req.Architecture != "" {
 		var filtered []*library.Architecture

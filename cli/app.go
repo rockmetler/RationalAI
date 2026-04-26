@@ -89,7 +89,7 @@ func (a *App) Run() error {
 
 	// Step 2: Find options
 	a.UI.Section("Step 2: Finding Architecture Options")
-	lib := library.New()
+	lib := library.NewWithDiskPatterns("./patterns")
 	agg := engine.NewAggregator(lib)
 
 	options, err := agg.FindOptions(req)
@@ -100,17 +100,33 @@ func (a *App) Run() error {
 
 	engine.SortOptions(options)
 
-	// Present options to user
-	choiceOpts := make([]*ChoiceOption, len(options))
+	// Convert AggregationOption to Card for the deck UI
+	cards := make([]*Card, len(options))
+	archList := lib.ListArchitectures()
 	for i, opt := range options {
-		choiceOpts[i] = &ChoiceOption{
-			Title:       opt.Architecture,
-			Description: opt.Reasoning,
-			Score:       opt.Score,
+		// Find the Architecture object to get Verb
+		var arch *library.Architecture
+		for _, a := range archList {
+			if a.ID == opt.Architecture {
+				arch = a
+				break
+			}
 		}
+
+		card := &Card{
+			Title:       arch.Name,
+			Verb:        arch.Verb,
+			Description: arch.Description,
+			Patterns:    opt.Patterns,
+			Score:       opt.Score,
+			Efficiency:  0.85,  // TODO: calculate from patterns
+			Readability: 0.85,  // TODO: calculate from patterns
+			Complexity:  0.5,   // TODO: calculate from patterns
+		}
+		cards[i] = card
 	}
 
-	selected := a.UI.Choice(choiceOpts)
+	selected := a.UI.CardDeck(cards)
 	selectedOpt := options[selected]
 
 	a.UI.Success(fmt.Sprintf("Selected: %s (Score: %.2f)", selectedOpt.Architecture, selectedOpt.Score))

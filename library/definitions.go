@@ -5,6 +5,7 @@ type Architecture struct {
 	ID          string
 	Name        string
 	Description string
+	Verb        string   // e.g., "CRUD", "WORKER", "EVENT_DRIVEN" - architectural intent
 	Patterns    []string // pattern IDs in dependency order
 }
 
@@ -373,6 +374,7 @@ func (l *Library) registerArchitectures() {
 		ID:          "rest_simple",
 		Name:        "Simple REST API",
 		Description: "Stateless REST API backed by PostgreSQL with validation",
+		Verb:        "CRUD",
 		Patterns:    []string{"postgres_schema", "validation", "error_handling", "rest_handlers"},
 	}
 }

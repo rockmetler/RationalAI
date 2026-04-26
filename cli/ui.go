@@ -230,3 +230,123 @@ func (u *UI) SchemaCommand() string {
 	response, _ := u.reader.ReadString('\n')
 	return strings.TrimSpace(response)
 }
+
+// Card represents a single architecture option card for the deck UI
+type Card struct {
+	Title       string    // e.g., "Simple REST API"
+	Verb        string    // e.g., "CRUD"
+	Description string    // e.g., "Stateless REST API backed by PostgreSQL..."
+	Patterns    []string  // e.g., ["postgres_schema", "validation", ...]
+	Score       float64   // overall recommendation score (0-1)
+	Efficiency  float64   // 0-1
+	Readability float64   // 0-1
+	Complexity  float64   // 0-1 (lower is simpler)
+	Constraints []string  // which constraints this satisfies
+	Warning     string    // optional note about constraint mismatches
+}
+
+// CardDeck displays a paged deck of architecture cards and returns the selected card index
+// Displays up to 3 cards per page with pagination
+func (u *UI) CardDeck(cards []*Card) int {
+	if len(cards) == 0 {
+		return -1
+	}
+
+	currentPage := 0
+	cardsPerPage := 3
+
+	for {
+		// Calculate page bounds
+		start := currentPage * cardsPerPage
+		end := start + cardsPerPage
+		if end > len(cards) {
+			end = len(cards)
+		}
+
+		u.Section("Architecture Options")
+		fmt.Printf("Page %d of %d (showing %d-%d of %d options)\n\n",
+			currentPage+1, (len(cards)+cardsPerPage-1)/cardsPerPage,
+			start+1, end, len(cards))
+
+		// Display cards on this page
+		for pageIdx, card := range cards[start:end] {
+			globalIdx := start + pageIdx
+			u.displayCard(globalIdx+1, card)
+		}
+
+		// Display menu options
+		fmt.Printf("\n")
+		numOptions := end - start
+		for i := 1; i <= numOptions; i++ {
+			fmt.Printf("[%d] Select option %d\n", i, start+i)
+		}
+
+		if end < len(cards) {
+			fmt.Printf("[N] Next page\n")
+		}
+		if currentPage > 0 {
+			fmt.Printf("[P] Previous page\n")
+		}
+
+		fmt.Printf("\nChoice: ")
+		input, _ := u.reader.ReadString('\n')
+		input = strings.TrimSpace(strings.ToLower(input))
+
+		// Parse input
+		if input == "n" && end < len(cards) {
+			currentPage++
+			continue
+		}
+		if input == "p" && currentPage > 0 {
+			currentPage--
+			continue
+		}
+
+		// Try to parse as number
+		var choice int
+		_, err := fmt.Sscanf(input, "%d", &choice)
+		if err == nil && choice >= 1 && choice <= numOptions {
+			return start + choice - 1 // Return global index
+		}
+
+		fmt.Print("Invalid choice. Please try again: ")
+	}
+}
+
+// displayCard renders a single card with metrics
+func (u *UI) displayCard(number int, card *Card) {
+	fmt.Printf("┌─────────────────────────────────────────────────────┐\n")
+	fmt.Printf("│ [%d] %s\n", number, card.Title)
+	fmt.Printf("│     Verb: %s\n", card.Verb)
+	fmt.Printf("├─────────────────────────────────────────────────────┤\n")
+	fmt.Printf("│ %s\n", card.Description)
+	fmt.Printf("│\n")
+
+	// Display metrics as text bars
+	fmt.Printf("│ Efficiency:   %s %.0f%%\n", metricBar(card.Efficiency), card.Efficiency*100)
+	fmt.Printf("│ Readability:  %s %.0f%%\n", metricBar(card.Readability), card.Readability*100)
+	fmt.Printf("│ Simplicity:   %s %.0f%%\n", metricBar(1-card.Complexity), (1-card.Complexity)*100)
+	fmt.Printf("│ Confidence:   %s %.0f%%\n", metricBar(card.Score), card.Score*100)
+
+	// Display patterns
+	fmt.Printf("│\n")
+	fmt.Printf("│ Patterns: %s\n", strings.Join(card.Patterns, ", "))
+
+	// Display warning if present
+	if card.Warning != "" {
+		fmt.Printf("│ ⚠ %s\n", card.Warning)
+	}
+
+	fmt.Printf("└─────────────────────────────────────────────────────┘\n")
+}
+
+// metricBar creates a simple metric visualization bar
+func metricBar(value float64) string {
+	barLength := 10
+	filled := int(value * float64(barLength))
+	if filled > barLength {
+		filled = barLength
+	}
+	bar := strings.Repeat("█", filled) + strings.Repeat("░", barLength-filled)
+	return "[" + bar + "]"
+}
