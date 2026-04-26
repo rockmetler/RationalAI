@@ -112,30 +112,53 @@ func (r *Request) AddEndpoint(method, path, accepts, returns string) *Endpoint {
 // GET /tasks/{id} -> GetTask
 // PATCH /tasks/{id} -> UpdateTask
 // DELETE /tasks/{id} -> DeleteTask
-// GET /tasks/search -> SearchTasks
+// GET /users -> ListUsers
+// POST /users -> CreateUser
+// GET /users/{id} -> GetUser
 func endpointName(method, path string) string {
-	switch {
-	case method == "GET" && path == "/tasks":
-		return "ListTasks"
-	case method == "GET" && path == "/tasks/{id}":
-		return "GetTask"
-	case method == "GET" && strings.Contains(path, "/tasks/"):
-		// Extract the resource name from path like /tasks/search -> Search
-		parts := strings.Split(strings.TrimPrefix(path, "/tasks/"), "/")
-		if len(parts) > 0 && parts[0] != "" && parts[0] != "{id}" {
-			return "Search" + capitalizeFirst(parts[0]) + "Tasks"
+	// Extract resource name from path: /users/{id}/posts -> posts
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+
+	// Find the last non-parameter segment
+	resourceName := ""
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] != "" && !strings.HasPrefix(parts[i], "{") {
+			resourceName = parts[i]
+			break
 		}
-		return "GetTask"
-	case method == "GET":
-		return "GetTask"
-	case method == "POST":
-		return "CreateTask"
-	case method == "PATCH":
-		return "UpdateTask"
-	case method == "DELETE":
-		return "DeleteTask"
 	}
-	return "Handle" + method
+
+	if resourceName == "" {
+		resourceName = "Item"
+	}
+
+	// Singularize: simple heuristic of removing trailing 's' (except for "ss" like "class")
+	singular := resourceName
+	if strings.HasSuffix(resourceName, "s") && !strings.HasSuffix(resourceName, "ss") {
+		singular = resourceName[:len(resourceName)-1]
+	}
+
+	singularCap := capitalizeFirst(singular)
+	resourceCap := capitalizeFirst(resourceName)
+
+	// Apply method -> verb mapping
+	switch method {
+	case "GET":
+		// If path ends with {id} or similar parameter, it's a singular resource
+		if strings.HasSuffix(path, "}") {
+			return "Get" + singularCap
+		}
+		// Otherwise it's a collection (plural)
+		return "List" + resourceCap
+	case "POST":
+		return "Create" + singularCap
+	case "PATCH":
+		return "Update" + singularCap
+	case "DELETE":
+		return "Delete" + singularCap
+	default:
+		return "Handle" + capitalizeFirst(method)
+	}
 }
 
 // capitalizeFirst capitalizes the first letter of a string
@@ -180,6 +203,7 @@ func (r *Request) Clone() *Request {
 		Preferences: &Preferences{
 			Efficiency:  r.Preferences.Efficiency,
 			Readability: r.Preferences.Readability,
+			Complexity:  r.Preferences.Complexity,
 		},
 	}
 
@@ -190,10 +214,15 @@ func (r *Request) Clone() *Request {
 			Fields: make([]*Field, len(e.Fields)),
 		}
 		for j, f := range e.Fields {
+			clonedRules := make([]*LogicRule, len(f.Rules))
+			for k, rule := range f.Rules {
+				clonedRules[k] = rule // LogicRule is immutable, safe to share pointer
+			}
 			cloned.Entities[i].Fields[j] = &Field{
 				Name:     f.Name,
 				Type:     f.Type,
 				Required: f.Required,
+				Rules:    clonedRules,
 			}
 		}
 	}

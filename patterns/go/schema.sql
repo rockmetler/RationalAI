@@ -1,3 +1,10 @@
+-- Schema Migrations Tracking Table
+CREATE TABLE IF NOT EXISTS schema_migrations (
+	version VARCHAR(255) PRIMARY KEY,
+	description VARCHAR(1000),
+	applied_at TIMESTAMP DEFAULT NOW()
+);
+
 {{range .Entities}}
 CREATE TABLE IF NOT EXISTS {{toLower .Name}}s (
 	id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
