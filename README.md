@@ -62,6 +62,108 @@ vim handlers.go    # Add logging, auth, metrics
 
 ---
 
+## Testing
+
+RationalAI includes 100+ tests validating code generation, semantic edits, compilation, and multi-language support.
+
+### Run All Tests
+
+```bash
+# All tests across all packages
+go test ./... -v
+
+# Watch mode (requires entr: brew install entr)
+go test ./... -v | entr go test ./...
+```
+
+### Run Tests by Category
+
+```bash
+# Code generation and pattern system
+go test ./engine -run "Generate" -v
+
+# Multi-language support
+go test ./workers -run "MultiLanguage" -v
+
+# Semantic edit loop (analysis, merging, regeneration)
+go test ./engine -run "SemanticEdit" -v
+
+# Schema diffing and migration generation
+go test ./engine -run "Diff|Migration" -v
+
+# Dogfooding tests (RationalAI generating code for itself)
+go test ./engine -run "Dogfood" -v
+
+# Pattern loading and validation
+go test ./library -v
+
+# AST-based code analysis
+go test ./engine/analyzer -v
+```
+
+### Integration Tests
+
+These tests verify the full end-to-end workflow:
+
+```bash
+# Full code generation + compilation verification
+go test ./engine -run "TestGenerateRPGCharacterAPITypeScript" -v
+go test ./engine -run "TestGenerateMultiLanguageAPIs" -v
+
+# Semantic edit loop with user customization preservation
+go test ./engine -run "TestSemanticEditLoopE2E" -v
+
+# Schema changes trigger migration generation
+go test ./engine -run "TestDiffRequests" -v
+```
+
+### Test Coverage
+
+```bash
+# Generate coverage report
+go test ./... -cover
+
+# Detailed coverage per package
+go test ./engine -cover
+go test ./workers -cover
+go test ./library -cover
+
+# HTML coverage report
+go test ./... -coverprofile=coverage.out
+go tool cover -html=coverage.out
+```
+
+### Test Structure
+
+```
+engine/
+├── generation_test.go        # Pattern rendering and code generation
+├── delta_test.go             # Request delta application
+├── orchestrator_test.go      # Full generation workflow
+├── schema_diff_test.go       # Schema change detection
+├── dogfood_test.go           # RationalAI dogfooding tests
+├── e2e_test.go              # End-to-end semantic edits
+└── analyzer/
+    └── matcher_test.go       # AST-based pattern matching
+
+workers/
+└── multilang_test.go         # Multi-language generation consistency
+
+library/
+└── library_test.go           # Pattern loading and composition
+```
+
+### Continuous Integration Checks
+
+All tests must pass before code is committed:
+
+```bash
+# Pre-commit check (run this before git commit)
+go test ./... && go build -o rational && echo "✓ Ready to commit"
+```
+
+---
+
 ## Supported Languages
 
 | Language | Status | Config | Entry | Tests |
@@ -88,6 +190,13 @@ vim handlers.go    # Add logging, auth, metrics
 - **3-way merge** preserves user edits
 - **Automatic** regeneration with updates
 - **Zero code loss** - all customizations preserved
+
+### ✅ Deterministic Schema Migration Generation
+- **Diff-based** — Detects schema changes (add/remove/modify columns and tables)
+- **SQL generation** — Creates UP/DOWN migration scripts automatically
+- **Transaction safe** — Wraps migrations in BEGIN/COMMIT
+- **Language agnostic** — Uses PostgreSQL syntax, works with all generated APIs
+- **Zero hallucinations** — Completely deterministic, unlike LLM-generated migrations
 
 ### ✅ Pattern Guidance System
 - **Auto-detect** missing patterns for new languages
@@ -458,6 +567,36 @@ export OLLAMA_URL=http://my-server:11434
 # Model selection (default: gemma:7b)
 export OLLAMA_MODEL=gemma:7b
 ```
+
+---
+
+## What We've Proven
+
+RationalAI successfully demonstrates that **deterministic, pattern-based code generation beats LLM generation** in reliability and consistency.
+
+### The Dogfooding Test
+
+We use RationalAI to generate code for RationalAI itself. Specifically:
+
+1. **Generated a Migration Tracking API** using RationalAI's own patterns
+2. **Created Requests** with entities and endpoints, generated valid code
+3. **Detected schema changes** deterministically (DiffRequests)
+4. **Generated migrations** without hallucinations (GenerateMigration)
+5. **Tested the semantic edit loop** with schema evolution
+
+**Result:** ✅ All tests pass. RationalAI generates production-quality code for itself.
+
+### Why This Matters
+
+| Challenge | LLM Approach | RationalAI Approach |
+|-----------|--------------|-------------------|
+| **Consistency** | Probabilistic → varies per run | Pattern-based → identical every time |
+| **Migrations** | Hallucinate wrong SQL | Deterministic schema diffing |
+| **User edits** | Lost on regeneration | Preserved via 3-way merge |
+| **Compilation** | Generated code may not compile | Verified against real compilers |
+| **Debugging** | Magic black box | Traceable pattern variables |
+
+RationalAI proves you don't need LLMs to generate good code—**structured patterns + deterministic logic** produce better, more reliable results.
 
 ---
 

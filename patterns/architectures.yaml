@@ -1,6 +1,7 @@
 architectures:
   - id: rest_simple
     name: Simple REST API
+    verb: CRUD
     description: Stateless REST API backed by PostgreSQL with validation
     patterns:
       - postgres_schema
@@ -10,6 +11,7 @@ architectures:
 
   - id: crud_minimal
     name: Minimal CRUD
+    verb: CRUD
     description: Lightweight CRUD with direct handler-to-DB calls, no middleware
     patterns:
       - postgres_schema
@@ -17,9 +19,30 @@ architectures:
 
   - id: event_worker
     name: Event Worker
+    verb: WORKER
     description: Background worker processing queue with retry logic and state transitions
     patterns:
       - postgres_schema
       - validation
       - error_handling
       - rest_handlers
+
+  - id: rest_query
+    name: Query-Heavy REST API
+    verb: QUERY
+    description: Read-optimized REST API with indexed schema and filtering handlers for search and aggregation
+    patterns:
+      - postgres_schema
+      - validation
+      - error_handling
+      - rest_handlers
+
+  - id: worker_queue
+    name: Background Job Queue
+    verb: WORKER
+    description: Dedicated background job queue with worker loop, job state management, and retry mechanisms
+    patterns:
+      - postgres_schema
+      - validation
+      - error_handling
+      - worker_loop

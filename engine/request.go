@@ -2,13 +2,28 @@ package engine
 
 import "strings"
 
+// RequestVerb represents the architectural intent/pattern of the API
+type RequestVerb string
+
+const (
+	VerbCRUD        RequestVerb = "CRUD"         // Create/Read/Update/Delete on entities
+	VerbQuery       RequestVerb = "QUERY"        // Read-heavy, filtering, search, aggregation
+	VerbEventDriven RequestVerb = "EVENT_DRIVEN" // React to events, pub/sub, async
+	VerbWorker      RequestVerb = "WORKER"       // Background jobs, queues, retry
+	VerbRealTime    RequestVerb = "REAL_TIME"    // WebSockets, live updates, subscriptions
+	VerbStreaming   RequestVerb = "STREAMING"    // High-throughput data streams, pipelines
+	VerbGraph       RequestVerb = "GRAPH"        // Complex relationships, nested queries
+	VerbMicroservice RequestVerb = "MICROSERVICE" // Service-to-service, API gateway
+)
+
 // Request represents a code generation request (post-LLM)
 type Request struct {
 	ID           string
 	Intent       string
 	Domain       string
-	Language     string // e.g., "go", "typescript", "python"
-	Architecture string // e.g., "rest_simple" - determines which patterns to use
+	Language     string    // e.g., "go", "typescript", "python"
+	Architecture string    // e.g., "rest_simple" - determines which patterns to use
+	Verb         RequestVerb // e.g., "CRUD", "WORKER" - architectural intent
 	Entities     []*Entity
 	Endpoints    []*Endpoint
 	Constraints  *Constraints
@@ -58,6 +73,7 @@ func NewRequest(id, intent, domain string) *Request {
 		Intent:    intent,
 		Domain:    domain,
 		Language:  "go", // Default to Go for backward compatibility; can be overridden for language-agnostic generation
+		Verb:      VerbCRUD, // Default to CRUD; should be overridden by LLM intent extraction
 		Entities:  make([]*Entity, 0),
 		Endpoints: make([]*Endpoint, 0),
 		Constraints: &Constraints{
@@ -112,30 +128,53 @@ func (r *Request) AddEndpoint(method, path, accepts, returns string) *Endpoint {
 // GET /tasks/{id} -> GetTask
 // PATCH /tasks/{id} -> UpdateTask
 // DELETE /tasks/{id} -> DeleteTask
-// GET /tasks/search -> SearchTasks
+// GET /users -> ListUsers
+// POST /users -> CreateUser
+// GET /users/{id} -> GetUser
 func endpointName(method, path string) string {
-	switch {
-	case method == "GET" && path == "/tasks":
-		return "ListTasks"
-	case method == "GET" && path == "/tasks/{id}":
-		return "GetTask"
-	case method == "GET" && strings.Contains(path, "/tasks/"):
-		// Extract the resource name from path like /tasks/search -> Search
-		parts := strings.Split(strings.TrimPrefix(path, "/tasks/"), "/")
-		if len(parts) > 0 && parts[0] != "" && parts[0] != "{id}" {
-			return "Search" + capitalizeFirst(parts[0]) + "Tasks"
+	// Extract resource name from path: /users/{id}/posts -> posts
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+
+	// Find the last non-parameter segment
+	resourceName := ""
+	for i := len(parts) - 1; i >= 0; i-- {
+		if parts[i] != "" && !strings.HasPrefix(parts[i], "{") {
+			resourceName = parts[i]
+			break
 		}
-		return "GetTask"
-	case method == "GET":
-		return "GetTask"
-	case method == "POST":
-		return "CreateTask"
-	case method == "PATCH":
-		return "UpdateTask"
-	case method == "DELETE":
-		return "DeleteTask"
 	}
-	return "Handle" + method
+
+	if resourceName == "" {
+		resourceName = "Item"
+	}
+
+	// Singularize: simple heuristic of removing trailing 's' (except for "ss" like "class")
+	singular := resourceName
+	if strings.HasSuffix(resourceName, "s") && !strings.HasSuffix(resourceName, "ss") {
+		singular = resourceName[:len(resourceName)-1]
+	}
+
+	singularCap := capitalizeFirst(singular)
+	resourceCap := capitalizeFirst(resourceName)
+
+	// Apply method -> verb mapping
+	switch method {
+	case "GET":
+		// If path ends with {id} or similar parameter, it's a singular resource
+		if strings.HasSuffix(path, "}") {
+			return "Get" + singularCap
+		}
+		// Otherwise it's a collection (plural)
+		return "List" + resourceCap
+	case "POST":
+		return "Create" + singularCap
+	case "PATCH":
+		return "Update" + singularCap
+	case "DELETE":
+		return "Delete" + singularCap
+	default:
+		return "Handle" + capitalizeFirst(method)
+	}
 }
 
 // capitalizeFirst capitalizes the first letter of a string
@@ -171,6 +210,7 @@ func (r *Request) Clone() *Request {
 		Domain:       r.Domain,
 		Language:     r.Language,
 		Architecture: r.Architecture,
+		Verb:         r.Verb,
 		Entities:     make([]*Entity, len(r.Entities)),
 		Endpoints:    make([]*Endpoint, len(r.Endpoints)),
 		Constraints: &Constraints{
@@ -180,6 +220,7 @@ func (r *Request) Clone() *Request {
 		Preferences: &Preferences{
 			Efficiency:  r.Preferences.Efficiency,
 			Readability: r.Preferences.Readability,
+			Complexity:  r.Preferences.Complexity,
 		},
 	}
 
@@ -190,10 +231,15 @@ func (r *Request) Clone() *Request {
 			Fields: make([]*Field, len(e.Fields)),
 		}
 		for j, f := range e.Fields {
+			clonedRules := make([]*LogicRule, len(f.Rules))
+			for k, rule := range f.Rules {
+				clonedRules[k] = rule // LogicRule is immutable, safe to share pointer
+			}
 			cloned.Entities[i].Fields[j] = &Field{
 				Name:     f.Name,
 				Type:     f.Type,
 				Required: f.Required,
+				Rules:    clonedRules,
 			}
 		}
 	}

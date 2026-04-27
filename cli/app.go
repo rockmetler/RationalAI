@@ -89,7 +89,7 @@ func (a *App) Run() error {
 
 	// Step 2: Find options
 	a.UI.Section("Step 2: Finding Architecture Options")
-	lib := library.New()
+	lib := library.NewWithDiskPatterns("./patterns")
 	agg := engine.NewAggregator(lib)
 
 	options, err := agg.FindOptions(req)
@@ -100,17 +100,33 @@ func (a *App) Run() error {
 
 	engine.SortOptions(options)
 
-	// Present options to user
-	choiceOpts := make([]*ChoiceOption, len(options))
+	// Convert AggregationOption to Card for the deck UI
+	cards := make([]*Card, len(options))
+	archList := lib.ListArchitectures()
 	for i, opt := range options {
-		choiceOpts[i] = &ChoiceOption{
-			Title:       opt.Architecture,
-			Description: opt.Reasoning,
-			Score:       opt.Score,
+		// Find the Architecture object to get Verb
+		var arch *library.Architecture
+		for _, a := range archList {
+			if a.ID == opt.Architecture {
+				arch = a
+				break
+			}
 		}
+
+		card := &Card{
+			Title:       arch.Name,
+			Verb:        arch.Verb,
+			Description: arch.Description,
+			Patterns:    opt.Patterns,
+			Score:       opt.Score,
+			Efficiency:  0.85,  // TODO: calculate from patterns
+			Readability: 0.85,  // TODO: calculate from patterns
+			Complexity:  0.5,   // TODO: calculate from patterns
+		}
+		cards[i] = card
 	}
 
-	selected := a.UI.Choice(choiceOpts)
+	selected := a.UI.CardDeck(cards)
 	selectedOpt := options[selected]
 
 	a.UI.Success(fmt.Sprintf("Selected: %s (Score: %.2f)", selectedOpt.Architecture, selectedOpt.Score))
@@ -274,15 +290,84 @@ func (a *App) analyzeProject(projectPath string) (*engine.Request, map[string]st
 
 // integrateMatchIntoRequest incorporates a snippet match into the reconstructed Request
 func (a *App) integrateMatchIntoRequest(req *engine.Request, match *analyzer.SnippetMatch) {
-	// This is a simplified integration - in production, use match.Parameters
-	// to extract entity/endpoint details and add them to req
-	// For now, we rely on Analyzer having sufficient confidence
+	if match == nil || match.Parameters == nil {
+		return
+	}
 
-	// TODO: Parse match.Parameters to reconstruct entities and endpoints
-	// This would involve looking at extracted parameters like:
-	//   - Entity names and field lists
-	//   - Endpoint methods and paths
-	//   - Parameter types
+	switch match.SnippetID {
+	case "db_models":
+		// Extract entity name and fields from db_models pattern
+		if entityName, ok := match.Parameters["EntityName"].(string); ok && entityName != "" {
+			// Check if entity already exists
+			if req.GetEntity(entityName) != nil {
+				return
+			}
+
+			entity := req.AddEntity(entityName)
+
+			// Add extracted fields if available
+			if fieldsRaw, ok := match.Parameters["Fields"].([]map[string]string); ok {
+				for _, fieldMap := range fieldsRaw {
+					if fieldName, ok := fieldMap["Name"]; ok && fieldName != "" {
+						fieldType := "string" // default type
+						if ft, ok := fieldMap["GoType"]; ok {
+							fieldType = ft
+						}
+						entity.AddField(fieldName, fieldType)
+					}
+				}
+			}
+		}
+
+	case "rest_handler":
+		// Extract endpoint function names from rest_handler pattern
+		if endpointsRaw, ok := match.Parameters["Endpoints"].([]string); ok {
+			for _, endpointFunc := range endpointsRaw {
+				// Parse function name like "handleListTasks" -> method + resource
+				// This is a simplified heuristic; in production, parse the actual code
+				if strings.HasPrefix(endpointFunc, "handle") {
+					suffix := strings.TrimPrefix(endpointFunc, "handle")
+					// Try to infer HTTP method and resource from function name
+					method, resource := inferMethodAndResource(suffix)
+					if method != "" && resource != "" {
+						path := "/" + resource
+						req.AddEndpoint(method, path, "", "")
+					}
+				}
+			}
+		}
+
+	case "validators":
+		// Validators don't directly contribute to entities/endpoints, just note we found validation logic
+		_ = match
+	}
+}
+
+// inferMethodAndResource parses function names like "ListTasks" -> ("GET", "tasks")
+func inferMethodAndResource(suffix string) (string, string) {
+	// Simple heuristics based on verb prefixes
+	switch {
+	case strings.HasPrefix(suffix, "List"):
+		resource := strings.TrimPrefix(suffix, "List")
+		return "GET", strings.ToLower(resource)
+	case strings.HasPrefix(suffix, "Get"):
+		resource := strings.TrimPrefix(suffix, "Get")
+		return "GET", strings.ToLower(resource) + "/{id}"
+	case strings.HasPrefix(suffix, "Create"):
+		resource := strings.TrimPrefix(suffix, "Create")
+		return "POST", strings.ToLower(resource)
+	case strings.HasPrefix(suffix, "Update"):
+		resource := strings.TrimPrefix(suffix, "Update")
+		return "PATCH", strings.ToLower(resource) + "/{id}"
+	case strings.HasPrefix(suffix, "Delete"):
+		resource := strings.TrimPrefix(suffix, "Delete")
+		return "DELETE", strings.ToLower(resource) + "/{id}"
+	case strings.HasPrefix(suffix, "Search"):
+		resource := strings.TrimPrefix(suffix, "Search")
+		return "GET", strings.ToLower(resource) + "/search"
+	default:
+		return "", ""
+	}
 }
 
 // showChangeSummary displays a summary of how the Request will change
