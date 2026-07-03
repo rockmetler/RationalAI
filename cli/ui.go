@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/pterm/pterm"
 )
 
 // UI provides terminal user interface primitives
@@ -21,35 +23,34 @@ func NewUI() *UI {
 
 // Header prints a section header
 func (u *UI) Header(title string) {
-	fmt.Printf("\n%s\n", strings.Repeat("=", 60))
-	fmt.Printf("  %s\n", title)
-	fmt.Printf("%s\n\n", strings.Repeat("=", 60))
+	pterm.Println()
+	pterm.DefaultHeader.WithFullWidth().WithBackgroundStyle(pterm.NewStyle(pterm.BgCyan)).WithTextStyle(pterm.NewStyle(pterm.FgBlack, pterm.Bold)).Println(title)
+	pterm.Println()
 }
 
 // Section prints a subsection header
 func (u *UI) Section(title string) {
-	fmt.Printf("\n%s\n", title)
-	fmt.Printf("%s\n", strings.Repeat("-", len(title)))
+	pterm.DefaultSection.WithTopPadding(1).WithBottomPadding(0).Println(title)
 }
 
 // Success prints a success message
 func (u *UI) Success(msg string) {
-	fmt.Printf("✓ %s\n", msg)
+	pterm.Success.Println(msg)
 }
 
 // Error prints an error message
 func (u *UI) Error(msg string) {
-	fmt.Printf("✗ %s\n", msg)
+	pterm.Error.Println(msg)
 }
 
 // Info prints an info message
 func (u *UI) Info(msg string) {
-	fmt.Printf("  %s\n", msg)
+	pterm.Info.Println(msg)
 }
 
 // Prompt asks for user input and returns the response
 func (u *UI) Prompt(question string) string {
-	fmt.Printf("%s: ", question)
+	pterm.FgCyan.Printf("%s: ", question)
 	response, _ := u.reader.ReadString('\n')
 	return strings.TrimSpace(response)
 }
@@ -57,25 +58,26 @@ func (u *UI) Prompt(question string) string {
 // Choice presents multiple options and returns the selected index
 func (u *UI) Choice(options []*ChoiceOption) int {
 	for i, opt := range options {
-		fmt.Printf("\n[%d] %s\n", i+1, opt.Title)
-		fmt.Printf("    Score: %.2f/1.0\n", opt.Score)
+		pterm.Println()
+		pterm.NewStyle(pterm.FgCyan, pterm.Bold).Printf("[%d] %s\n", i+1, opt.Title)
+		pterm.FgGray.Printf("    Score: %.2f/1.0\n", opt.Score)
 		fmt.Printf("    %s\n", opt.Description)
 	}
 
 	for {
-		fmt.Printf("\nSelect option (1-%d): ", len(options))
+		pterm.NewStyle(pterm.FgCyan, pterm.Bold).Printf("\nSelect option (1-%d): ", len(options))
 		input, _ := u.reader.ReadString('\n')
 		input = strings.TrimSpace(input)
 
 		if input == "" {
-			fmt.Print("Please enter a number: ")
+			pterm.Warning.Print("Please enter a number: ")
 			continue
 		}
 
 		var choice int
 		_, err := fmt.Sscanf(input, "%d", &choice)
 		if err != nil || choice < 1 || choice > len(options) {
-			fmt.Printf("Invalid choice. Please enter a number between 1 and %d.\n", len(options))
+			pterm.Warning.Printfln("Invalid choice. Please enter a number between 1 and %d.", len(options))
 			continue
 		}
 
@@ -94,7 +96,7 @@ type ChoiceOption struct {
 func (u *UI) Progress(step, total int, message string) {
 	percent := (step * 100) / total
 	bar := progressBar(percent, 40)
-	fmt.Printf("\r[%s] %3d%% - %s", bar, percent, message)
+	fmt.Printf("\r[%s] %s - %s", pterm.FgCyan.Sprint(bar), pterm.Bold.Sprintf("%3d%%", percent), message)
 	if step == total {
 		fmt.Printf("\n")
 	}
@@ -102,37 +104,16 @@ func (u *UI) Progress(step, total int, message string) {
 
 // Table prints a simple table
 func (u *UI) Table(headers []string, rows [][]string) {
-	// Calculate column widths
-	widths := make([]int, len(headers))
-	for i, h := range headers {
-		widths[i] = len(h)
-	}
-	for _, row := range rows {
-		for i, cell := range row {
-			if len(cell) > widths[i] {
-				widths[i] = len(cell)
-			}
+	data := make(pterm.TableData, 0, len(rows)+1)
+	data = append(data, headers)
+	data = append(data, rows...)
+
+	if err := pterm.DefaultTable.WithHasHeader().WithBoxed().WithData(data).Render(); err != nil {
+		// Fall back to plain printing if rendering fails for any reason
+		fmt.Println(strings.Join(headers, "  "))
+		for _, row := range rows {
+			fmt.Println(strings.Join(row, "  "))
 		}
-	}
-
-	// Print header
-	for i, h := range headers {
-		fmt.Printf("%-*s  ", widths[i], h)
-	}
-	fmt.Printf("\n")
-
-	// Print separator
-	for i := range headers {
-		fmt.Printf("%s  ", strings.Repeat("-", widths[i]))
-	}
-	fmt.Printf("\n")
-
-	// Print rows
-	for _, row := range rows {
-		for i, cell := range row {
-			fmt.Printf("%-*s  ", widths[i], cell)
-		}
-		fmt.Printf("\n")
 	}
 }
 
@@ -147,26 +128,32 @@ func progressBar(percent, width int) string {
 func (u *UI) Summary(projectPath string, files []string, duration float64, testsPassed int) {
 	u.Header("Build Complete!")
 
-	fmt.Printf("Project Location: %s\n", projectPath)
-	fmt.Printf("Build Time: %.2f seconds\n", duration)
-	fmt.Printf("Files Generated: %d\n", len(files))
-	fmt.Printf("Tests Passed: %d\n\n", testsPassed)
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Project Location: ")
+	fmt.Println(projectPath)
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Build Time: ")
+	fmt.Printf("%.2f seconds\n", duration)
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Files Generated: ")
+	fmt.Println(len(files))
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Tests Passed: ")
+	fmt.Println(testsPassed)
 
 	u.Section("Generated Files")
 	for _, f := range files {
-		u.Info(f)
+		pterm.FgGreen.Printf("  + %s\n", f)
 	}
 
 	u.Section("Next Steps")
-	fmt.Printf("\n  cd %s\n", projectPath)
-	fmt.Printf("  go run main.go\n")
-	fmt.Printf("  curl http://localhost:8080/tasks\n\n")
+	pterm.Println()
+	pterm.FgCyan.Printf("  cd %s\n", projectPath)
+	pterm.FgCyan.Println("  go run main.go")
+	pterm.FgCyan.Println("  curl http://localhost:8080/tasks")
+	pterm.Println()
 }
 
 // Confirm asks for yes/no confirmation
 func (u *UI) Confirm(question string) bool {
 	for {
-		fmt.Printf("%s (y/n): ", question)
+		pterm.NewStyle(pterm.FgCyan, pterm.Bold).Printf("%s (y/n): ", question)
 		response, _ := u.reader.ReadString('\n')
 		response = strings.TrimSpace(strings.ToLower(response))
 
@@ -176,7 +163,7 @@ func (u *UI) Confirm(question string) bool {
 		if response == "n" || response == "no" {
 			return false
 		}
-		fmt.Print("Please enter 'y' or 'n': ")
+		pterm.Warning.Print("Please enter 'y' or 'n': ")
 	}
 }
 
@@ -201,7 +188,7 @@ func (u *UI) ShowSchema(entities []*SchemaEntity) {
 				}
 				required := "no"
 				if field.Required {
-					required = "yes"
+					required = pterm.FgYellow.Sprint("yes")
 				}
 				rows = append(rows, []string{entityCol, field.Name, field.Type, required})
 			}
@@ -226,23 +213,23 @@ type SchemaField struct {
 
 // SchemaCommand reads a schema review command from stdin
 func (u *UI) SchemaCommand() string {
-	fmt.Print("\nschema> ")
+	pterm.NewStyle(pterm.FgMagenta, pterm.Bold).Print("\nschema> ")
 	response, _ := u.reader.ReadString('\n')
 	return strings.TrimSpace(response)
 }
 
 // Card represents a single architecture option card for the deck UI
 type Card struct {
-	Title       string    // e.g., "Simple REST API"
-	Verb        string    // e.g., "CRUD"
-	Description string    // e.g., "Stateless REST API backed by PostgreSQL..."
-	Patterns    []string  // e.g., ["postgres_schema", "validation", ...]
-	Score       float64   // overall recommendation score (0-1)
-	Efficiency  float64   // 0-1
-	Readability float64   // 0-1
-	Complexity  float64   // 0-1 (lower is simpler)
-	Constraints []string  // which constraints this satisfies
-	Warning     string    // optional note about constraint mismatches
+	Title       string   // e.g., "Simple REST API"
+	Verb        string   // e.g., "CRUD"
+	Description string   // e.g., "Stateless REST API backed by PostgreSQL..."
+	Patterns    []string // e.g., ["postgres_schema", "validation", ...]
+	Score       float64  // overall recommendation score (0-1)
+	Efficiency  float64  // 0-1
+	Readability float64  // 0-1
+	Complexity  float64  // 0-1 (lower is simpler)
+	Constraints []string // which constraints this satisfies
+	Warning     string   // optional note about constraint mismatches
 }
 
 // CardDeck displays a paged deck of architecture cards. A numeric pick
@@ -260,13 +247,10 @@ func (u *UI) CardDeck(cards []*Card) (int, string) {
 	for {
 		// Calculate page bounds
 		start := currentPage * cardsPerPage
-		end := start + cardsPerPage
-		if end > len(cards) {
-			end = len(cards)
-		}
+		end := min(start+cardsPerPage, len(cards))
 
 		u.Section("Architecture Options")
-		fmt.Printf("Page %d of %d (showing %d-%d of %d options)\n\n",
+		pterm.FgGray.Printfln("Page %d of %d (showing %d-%d of %d options)\n",
 			currentPage+1, (len(cards)+cardsPerPage-1)/cardsPerPage,
 			start+1, end, len(cards))
 
@@ -280,18 +264,18 @@ func (u *UI) CardDeck(cards []*Card) (int, string) {
 		fmt.Printf("\n")
 		numOptions := end - start
 		for i := 1; i <= numOptions; i++ {
-			fmt.Printf("[%d] Select option %d\n", i, start+i)
+			pterm.FgCyan.Printfln("[%d] Select option %d", i, start+i)
 		}
 
 		if end < len(cards) {
-			fmt.Printf("[N] Next page\n")
+			pterm.FgGray.Println("[N] Next page")
 		}
 		if currentPage > 0 {
-			fmt.Printf("[P] Previous page\n")
+			pterm.FgGray.Println("[P] Previous page")
 		}
-		fmt.Printf("Or type a refinement request (e.g. \"show me something more read-optimized\")\n")
+		pterm.FgGray.Println("Or type a refinement request (e.g. \"show me something more read-optimized\")")
 
-		fmt.Printf("\nChoice: ")
+		pterm.NewStyle(pterm.FgMagenta, pterm.Bold).Print("\nChoice: ")
 		rawInput, _ := u.reader.ReadString('\n')
 		rawInput = strings.TrimSpace(rawInput)
 		input := strings.ToLower(rawInput)
@@ -314,7 +298,7 @@ func (u *UI) CardDeck(cards []*Card) (int, string) {
 		}
 
 		if rawInput == "" {
-			fmt.Print("Invalid choice. Please try again: ")
+			pterm.Warning.Print("Invalid choice. Please try again: ")
 			continue
 		}
 
@@ -325,38 +309,54 @@ func (u *UI) CardDeck(cards []*Card) (int, string) {
 
 // displayCard renders a single card with metrics
 func (u *UI) displayCard(number int, card *Card) {
-	fmt.Printf("┌─────────────────────────────────────────────────────┐\n")
-	fmt.Printf("│ [%d] %s\n", number, card.Title)
-	fmt.Printf("│     Verb: %s\n", card.Verb)
-	fmt.Printf("├─────────────────────────────────────────────────────┤\n")
-	fmt.Printf("│ %s\n", card.Description)
-	fmt.Printf("│\n")
+	var body strings.Builder
 
-	// Display metrics as text bars
-	fmt.Printf("│ Efficiency:   %s %.0f%%\n", metricBar(card.Efficiency), card.Efficiency*100)
-	fmt.Printf("│ Readability:  %s %.0f%%\n", metricBar(card.Readability), card.Readability*100)
-	fmt.Printf("│ Simplicity:   %s %.0f%%\n", metricBar(1-card.Complexity), (1-card.Complexity)*100)
-	fmt.Printf("│ Confidence:   %s %.0f%%\n", metricBar(card.Score), card.Score*100)
+	fmt.Fprintf(&body, "%s\n", pterm.NewStyle(pterm.FgGray).Sprintf("Verb: %s", card.Verb))
+	fmt.Fprintln(&body)
+	fmt.Fprintln(&body, card.Description)
+	fmt.Fprintln(&body)
 
-	// Display patterns
-	fmt.Printf("│\n")
-	fmt.Printf("│ Patterns: %s\n", strings.Join(card.Patterns, ", "))
+	fmt.Fprintf(&body, "%-13s %s %s\n", "Efficiency:", metricBar(card.Efficiency), metricPercent(card.Efficiency))
+	fmt.Fprintf(&body, "%-13s %s %s\n", "Readability:", metricBar(card.Readability), metricPercent(card.Readability))
+	fmt.Fprintf(&body, "%-13s %s %s\n", "Simplicity:", metricBar(1-card.Complexity), metricPercent(1-card.Complexity))
+	fmt.Fprintf(&body, "%-13s %s %s\n", "Confidence:", metricBar(card.Score), metricPercent(card.Score))
 
-	// Display warning if present
+	fmt.Fprintln(&body)
+	fmt.Fprintf(&body, "%s %s\n", pterm.NewStyle(pterm.FgGray).Sprint("Patterns:"), strings.Join(card.Patterns, ", "))
+
 	if card.Warning != "" {
-		fmt.Printf("│ ⚠ %s\n", card.Warning)
+		fmt.Fprintf(&body, "%s\n", pterm.Warning.Sprintf("⚠ %s", card.Warning))
 	}
 
-	fmt.Printf("└─────────────────────────────────────────────────────┘\n")
+	title := pterm.NewStyle(pterm.FgCyan, pterm.Bold).Sprintf(" [%d] %s ", number, card.Title)
+	pterm.DefaultBox.WithTitle(title).WithTitleTopCenter().Println(strings.TrimRight(body.String(), "\n"))
 }
 
-// metricBar creates a simple metric visualization bar
+// metricBar creates a colored metric visualization bar
 func metricBar(value float64) string {
 	barLength := 10
-	filled := int(value * float64(barLength))
-	if filled > barLength {
-		filled = barLength
-	}
+	filled := min(int(value*float64(barLength)), barLength)
 	bar := strings.Repeat("█", filled) + strings.Repeat("░", barLength-filled)
-	return "[" + bar + "]"
+
+	color := pterm.FgRed
+	switch {
+	case value >= 0.7:
+		color = pterm.FgGreen
+	case value >= 0.4:
+		color = pterm.FgYellow
+	}
+
+	return color.Sprint("[" + bar + "]")
+}
+
+// metricPercent renders a percentage matching a metric's color band.
+func metricPercent(value float64) string {
+	color := pterm.FgRed
+	switch {
+	case value >= 0.7:
+		color = pterm.FgGreen
+	case value >= 0.4:
+		color = pterm.FgYellow
+	}
+	return color.Sprintf("%.0f%%", value*100)
 }

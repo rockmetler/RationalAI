@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pterm/pterm"
+
 	"codegen/engine"
 	"codegen/engine/analyzer"
 	"codegen/library"
@@ -155,10 +157,16 @@ func (a *App) runGenerate() error {
 
 	// Step 3: Confirm proceeding
 	a.UI.Section("Step 3: Review & Confirm")
-	fmt.Printf("\nArchitecture: %s\n", selectedOpt.Architecture)
-	fmt.Printf("Patterns: %v\n", selectedOpt.Patterns)
-	fmt.Printf("Estimated Files: %d\n", len(selectedOpt.Files))
-	fmt.Printf("Estimated LOC: %d\n\n", selectedOpt.EstimatedLOC)
+	fmt.Println()
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Architecture: ")
+	fmt.Println(selectedOpt.Architecture)
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Patterns: ")
+	fmt.Printf("%v\n", selectedOpt.Patterns)
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Estimated Files: ")
+	fmt.Println(len(selectedOpt.Files))
+	pterm.NewStyle(pterm.FgLightWhite, pterm.Bold).Print("Estimated LOC: ")
+	fmt.Println(selectedOpt.EstimatedLOC)
+	fmt.Println()
 
 	if !a.UI.Confirm("Proceed with generation?") {
 		fmt.Println("Cancelled.")
@@ -553,51 +561,96 @@ func inferMethodAndResource(suffix string) (string, string) {
 
 // showChangeSummary displays a summary of how the Request will change
 func (a *App) showChangeSummary(oldReq, newReq *engine.Request) {
-	fmt.Println("\n=== Change Summary ===")
+	added := pterm.FgGreen
+	removed := pterm.FgRed
+	modified := pterm.FgYellow
+	changed := false
 
-	// Entity changes
-	fmt.Println("Entities:")
+	pterm.DefaultSection.WithTopPadding(1).WithBottomPadding(0).Println("Change Summary")
+
 	oldEntityMap := make(map[string]*engine.Entity)
 	for _, e := range oldReq.Entities {
 		oldEntityMap[e.Name] = e
 	}
+	newEntityMap := make(map[string]*engine.Entity)
+	for _, e := range newReq.Entities {
+		newEntityMap[e.Name] = e
+	}
 
+	fmt.Println("Entities:")
 	for _, newEnt := range newReq.Entities {
 		oldEnt := oldEntityMap[newEnt.Name]
 		if oldEnt == nil {
-			fmt.Printf("  + %s (new entity)\n", newEnt.Name)
+			changed = true
+			added.Printfln("  + %s (new entity)", newEnt.Name)
 			for _, f := range newEnt.Fields {
-				fmt.Printf("      - %s: %s\n", f.Name, f.Type)
+				added.Printfln("      %s: %s", f.Name, f.Type)
 			}
-		} else {
-			// Check for field changes
-			oldFieldMap := make(map[string]*engine.Field)
-			for _, f := range oldEnt.Fields {
-				oldFieldMap[f.Name] = f
-			}
+			continue
+		}
 
-			for _, newField := range newEnt.Fields {
-				if oldFieldMap[newField.Name] == nil {
-					fmt.Printf("  ~ %s\n", newEnt.Name)
-					fmt.Printf("      + %s: %s (new field)\n", newField.Name, newField.Type)
-				}
+		oldFieldMap := make(map[string]*engine.Field)
+		for _, f := range oldEnt.Fields {
+			oldFieldMap[f.Name] = f
+		}
+		newFieldMap := make(map[string]*engine.Field)
+		for _, f := range newEnt.Fields {
+			newFieldMap[f.Name] = f
+		}
+
+		var fieldLines []string
+		for _, newField := range newEnt.Fields {
+			if oldFieldMap[newField.Name] == nil {
+				fieldLines = append(fieldLines, added.Sprintf("      + %s: %s (added)", newField.Name, newField.Type))
+			}
+		}
+		for _, oldField := range oldEnt.Fields {
+			if newFieldMap[oldField.Name] == nil {
+				fieldLines = append(fieldLines, removed.Sprintf("      - %s: %s (removed)", oldField.Name, oldField.Type))
+			}
+		}
+		if len(fieldLines) > 0 {
+			changed = true
+			modified.Printfln("  ~ %s", newEnt.Name)
+			for _, line := range fieldLines {
+				fmt.Println(line)
 			}
 		}
 	}
-
-	// Endpoint changes
-	fmt.Println("\nEndpoints:")
-	oldEpMap := make(map[string]*engine.Endpoint)
-	for _, ep := range oldReq.Endpoints {
-		key := ep.Method + " " + ep.Path
-		oldEpMap[key] = ep
+	for _, oldEnt := range oldReq.Entities {
+		if newEntityMap[oldEnt.Name] == nil {
+			changed = true
+			removed.Printfln("  - %s (removed)", oldEnt.Name)
+		}
 	}
 
+	oldEpMap := make(map[string]*engine.Endpoint)
+	for _, ep := range oldReq.Endpoints {
+		oldEpMap[ep.Method+" "+ep.Path] = ep
+	}
+	newEpMap := make(map[string]*engine.Endpoint)
+	for _, ep := range newReq.Endpoints {
+		newEpMap[ep.Method+" "+ep.Path] = ep
+	}
+
+	fmt.Println("\nEndpoints:")
 	for _, newEp := range newReq.Endpoints {
 		key := newEp.Method + " " + newEp.Path
 		if oldEpMap[key] == nil {
-			fmt.Printf("  + %s %s (new endpoint)\n", newEp.Method, newEp.Path)
+			changed = true
+			added.Printfln("  + %s %s (new endpoint)", newEp.Method, newEp.Path)
 		}
+	}
+	for _, oldEp := range oldReq.Endpoints {
+		key := oldEp.Method + " " + oldEp.Path
+		if newEpMap[key] == nil {
+			changed = true
+			removed.Printfln("  - %s %s (removed)", oldEp.Method, oldEp.Path)
+		}
+	}
+
+	if !changed {
+		pterm.FgGray.Println("  (no changes)")
 	}
 
 	fmt.Println()
