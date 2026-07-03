@@ -105,6 +105,58 @@ func TestWritePatternFile(t *testing.T) {
 	}
 }
 
+func TestWritePatternFileRoutesLogicGateToLogicDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	tmpPatternsDir := filepath.Join(tmpDir, "patterns")
+	os.MkdirAll(tmpPatternsDir, 0755)
+
+	pi := NewPatternIterator(nil, tmpPatternsDir)
+	req := PatternRequest{
+		Language:    "go",
+		PatternName: "if_else",
+		IsLogicGate: true,
+	}
+	content := "{{.Field}} = {{.TrueValue}}"
+
+	if err := pi.writePatternFile(req, content); err != nil {
+		t.Fatalf("writePatternFile failed: %v", err)
+	}
+
+	expectedPath := filepath.Join(tmpPatternsDir, "go", "logic", "if_else.go.tmpl")
+	if _, err := os.Stat(expectedPath); os.IsNotExist(err) {
+		t.Errorf("expected logic-gate pattern file created at %s", expectedPath)
+	}
+
+	notExpectedPath := filepath.Join(tmpPatternsDir, "go", "if_else.go.tmpl")
+	if _, err := os.Stat(notExpectedPath); err == nil {
+		t.Errorf("logic-gate pattern should not be written to top-level language dir %s", notExpectedPath)
+	}
+}
+
+func TestBuildRetryPromptContainsTestStage(t *testing.T) {
+	pi := NewPatternIterator(nil, "")
+	req := PatternRequest{
+		Language:    "go",
+		PatternName: "if_else",
+		Description: "If/else logic gate",
+	}
+	lastErr := IterationError{
+		Iteration:  2,
+		Stage:      "test",
+		Summary:    "expected Field == TrueValue, got false",
+		FullOutput: "--- FAIL: TestIfElseGate",
+	}
+
+	prompt := pi.buildRetryPrompt(req, "old template", lastErr)
+
+	if !strings.Contains(prompt, "property test") {
+		t.Errorf("retry prompt missing 'test' stage guidance")
+	}
+	if !strings.Contains(prompt, "expected Field == TrueValue, got false") {
+		t.Errorf("retry prompt missing error summary")
+	}
+}
+
 func TestFindExamplePatternFallback(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmpPatternsDir := filepath.Join(tmpDir, "patterns")

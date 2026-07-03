@@ -98,7 +98,7 @@ func convertToEntityContextsInternal(entities any, lib *library.Library, languag
 						if rulesField.IsValid() && rulesField.Kind() == reflect.Slice {
 							for j := 0; j < rulesField.Len(); j++ {
 								ruleItem := rulesField.Index(j).Interface()
-								ruleLRC := renderLogicRuleSnippet(ruleItem, lib, language, matcher)
+								ruleLRC := renderLogicRuleSnippet(ruleItem, lib, language, matcher, goType)
 								if ruleLRC != nil {
 									fc.Rules = append(fc.Rules, ruleLRC)
 								}
@@ -376,7 +376,7 @@ func countConditions(expression string) int {
 
 // renderLogicRuleSnippet renders a logic rule into language-specific code
 // Uses reflection to extract rule data without importing engine package (avoids circular import)
-func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language string, matcher LogicPatternMatcher) *LogicRuleContext {
+func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language string, matcher LogicPatternMatcher, goType string) *LogicRuleContext {
 	if lib == nil || ruleItem == nil {
 		return nil
 	}
@@ -427,6 +427,7 @@ func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language
 		"Expression": expr,
 		"TrueValue":  trueVal,
 		"FalseValue": falseVal,
+		"GoType":     goType,
 	}
 
 	// Render snippet
@@ -437,6 +438,7 @@ func renderLogicRuleSnippet(ruleItem interface{}, lib *library.Library, language
 
 	return &LogicRuleContext{
 		Kind:       kind,
+		PatternID:  patternID,
 		Expression: expr,
 		TrueValue:  trueVal,
 		FalseValue: falseVal,

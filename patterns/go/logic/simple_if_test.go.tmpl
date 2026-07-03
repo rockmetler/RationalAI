@@ -1,0 +1,20 @@
+package probe
+
+import "testing"
+
+func TestSimpleIfGate(t *testing.T) {
+	t.Run("true branch", func(t *testing.T) {
+		var {{.Field}} {{.GoType}}
+		{{.SnippetTrue}}
+		if {{.Field}} != {{.TrueValue}} {
+			t.Errorf("expected {{.Field}} == {{.TrueValue}}, got %v", {{.Field}})
+		}
+	})
+	t.Run("false branch (no assignment)", func(t *testing.T) {
+		var {{.Field}} {{.GoType}}
+		{{.SnippetFalse}}
+		if {{.Field}} != {{zeroValue .GoType}} {
+			t.Errorf("expected {{.Field}} to remain the zero value, got %v", {{.Field}})
+		}
+	})
+}

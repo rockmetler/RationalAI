@@ -170,6 +170,27 @@ Use the correct file extensions for your language:
 | Python | .py.tmpl | .py.tmpl | .py.tmpl | .py.tmpl | .py.tmpl | .py.tmpl | .txt |
 | C# | .cs.tmpl | .cs.tmpl | .cs.tmpl | .cs.tmpl | .cs.tmpl | .cs.tmpl | .csproj |
 
+## Logic Gate Patterns (patterns/{lang}/logic/)
+
+Business-logic rules extracted from user intent (`LogicRule{Kind, Field, Expression, TrueValue, FalseValue}`) are rendered via one of 6 logic-gate patterns, matched to the rule by `LogicPatternMatcher` based on number of conditions, whether an else-branch is needed, and user efficiency/readability/complexity preferences:
+
+| ID | Shape | Has else |
+|----|-------|----------|
+| `simple_if` | Single condition, no else | No |
+| `if_else` | Single condition with else | Yes |
+| `ternary` | Inline conditional expression | Yes |
+| `early_return` | Guard clause | No |
+| `switch_case` | Discrete value matching | Yes |
+| `delegate` | Delegated computation | No |
+
+Each lives at `patterns/{lang}/logic/{id}.{ext}.tmpl` and is rendered with a flat data map: `{Field, Expression, TrueValue, FalseValue, GoType}` — no other context (no entity name, no other fields) is available inside a logic-gate snippet.
+
+### Linked test patterns
+
+Every logic-gate pattern must have a linked property-test file at `patterns/{lang}/logic/{id}_test.{ext}.tmpl` (flat in the same directory — the loader does not recurse into subdirectories, so a nested `logic/tests/` folder would be silently ignored). This is enforced by `PatternIterator`'s "test" validation gate (`engine/pattern_validator.go`'s `validateLogicGateTest`), which currently only runs for Go and only at authoring time (via `PatternRequest.IsLogicGate`).
+
+The test pattern can't fuzz arbitrary inputs to `Expression` (its free variables and types aren't represented in the data map), so instead it tests the snippet's *shape*: the gate re-renders the same production snippet with `Expression` forced to the literal `true` and `false`, and the linked test asserts `Field` lands on `TrueValue`/`FalseValue` accordingly. See `patterns/go/logic/if_else_test.go.tmpl` for the reference shape — the gate computes `SnippetTrue`/`SnippetFalse` and passes them into the test template's data alongside `Field`/`TrueValue`/`FalseValue`/`GoType`.
+
 ## Template Functions Available
 
 All patterns have access to these helper functions:

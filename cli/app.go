@@ -209,12 +209,18 @@ func (a *App) RunPatternAdd() error {
 	patternName := a.UI.Prompt("Pattern name (e.g., strategy, observer, repository)")
 	description := a.UI.Prompt("Describe what this pattern should do")
 
+	isLogicGate := a.UI.Choice([]*ChoiceOption{
+		{Title: "No", Description: "A regular whole-file pattern (handlers, models, etc.)"},
+		{Title: "Yes", Description: "A logic-gate snippet under patterns/{lang}/logic/ - requires a linked _test pattern and passes a behavioral test gate, not just compile/lint"},
+	}) == 1
+
 	// Build request
 	req := engine.PatternRequest{
 		Language:      lang,
 		PatternName:   patternName,
 		Description:   description,
 		MaxIterations: 30,
+		IsLogicGate:   isLogicGate,
 	}
 
 	// Create iterator and run generation
@@ -233,6 +239,9 @@ func (a *App) RunPatternAdd() error {
 	if result.Success {
 		ext := a.deriveExtensionForDisplay(lang)
 		filepath := fmt.Sprintf("patterns/%s/%s.%s.tmpl", lang, patternName, ext)
+		if isLogicGate {
+			filepath = fmt.Sprintf("patterns/%s/logic/%s.%s.tmpl", lang, patternName, ext)
+		}
 		a.UI.Success(fmt.Sprintf("Pattern created successfully in %d iteration(s)", result.Iterations))
 		a.UI.Success(fmt.Sprintf("Added: %s", filepath))
 		fmt.Println()

@@ -31,6 +31,7 @@ type EntityContext struct {
 // LogicRuleContext represents a business logic rule for templates
 type LogicRuleContext struct {
 	Kind       string // "computed", "validation", "default", "transform"
+	PatternID  string // logic-gate pattern that produced Snippet, e.g. "if_else"
 	Expression string // boolean condition
 	TrueValue  string // value when true
 	FalseValue string // value when false (may be empty)

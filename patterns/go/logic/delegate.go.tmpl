@@ -1,1 +1,6 @@
-{{.Field}} = determine{{.Field | ToTitle}}()
+{{.Field}} = func() {{.GoType}} {
+	if {{.Expression}} {
+		return {{.TrueValue}}
+	}
+	return {{.FalseValue}}
+}()

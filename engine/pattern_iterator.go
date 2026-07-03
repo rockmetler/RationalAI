@@ -14,12 +14,13 @@ type PatternRequest struct {
 	PatternName   string // e.g., "strategy", "observer"
 	Description   string // user description of what the pattern does
 	MaxIterations int    // max number of Gemma attempts (default 30)
+	IsLogicGate   bool   // true routes output to patterns/{lang}/logic/ and enables the test gate
 }
 
 // IterationError records a single validation failure during iteration.
 type IterationError struct {
 	Iteration  int    // which iteration (1-indexed)
-	Stage      string // "template_syntax", "template_render", "compile", or "lint"
+	Stage      string // "template_syntax", "template_render", "compile", "test", or "lint"
 	Summary    string
 	FullOutput string
 }
@@ -89,9 +90,18 @@ func (pi *PatternIterator) Generate(req PatternRequest) (*PatternIterationResult
 
 		content = stripMarkdownCodeBlocks(raw)
 
+		// Logic-gate patterns are bare statement fragments (no package clause
+		// or enclosing function), so they need a minimal valid-Go shell before
+		// the template/compile gates -- which expect a complete file -- can
+		// run. The pattern file written to disk keeps the original fragment.
+		validationContent := content
+		if req.IsLogicGate {
+			validationContent = wrapLogicGateForValidation(content)
+		}
+
 		// Validate: template syntax
 		pi.emitProgress("Iteration %d/%d — validating template syntax\n", i, req.MaxIterations)
-		vr := validateTemplate(content)
+		vr := validateTemplate(validationContent)
 		if !vr.Passed {
 			lastErr = IterationError{i, vr.Stage, vr.Summary, vr.FullOutput}
 			result.Errors = append(result.Errors, lastErr)
@@ -107,11 +117,21 @@ func (pi *PatternIterator) Generate(req PatternRequest) (*PatternIterationResult
 		defer os.RemoveAll(tmpDir)
 
 		pi.emitProgress("Iteration %d/%d — validating compilation\n", i, req.MaxIterations)
-		vr = validateCompile(content, req.Language, ext, tmpDir)
+		vr = validateCompile(validationContent, req.Language, ext, tmpDir)
 		if !vr.Passed {
 			lastErr = IterationError{i, vr.Stage, vr.Summary, vr.FullOutput}
 			result.Errors = append(result.Errors, lastErr)
 			pi.emitProgress("  ✗ Compilation failed: %s\n", vr.Summary)
+			continue
+		}
+
+		// Validate: logic-gate test (no-op for non-logic-gate patterns or non-Go languages)
+		pi.emitProgress("Iteration %d/%d — validating logic-gate test\n", i, req.MaxIterations)
+		vr = validateLogicGateTest(req, content, ext, tmpDir, pi.patternsDir)
+		if !vr.Passed {
+			lastErr = IterationError{i, vr.Stage, vr.Summary, vr.FullOutput}
+			result.Errors = append(result.Errors, lastErr)
+			pi.emitProgress("  ✗ Logic-gate test failed: %s\n", vr.Summary)
 			continue
 		}
 
@@ -204,6 +224,8 @@ func (pi *PatternIterator) buildRetryPrompt(req PatternRequest, previousContent 
 		sb.WriteString("- The template panics or errors when executed. Check nil dereferences, invalid range operations, or type mismatches.\n")
 	case "compile":
 		sb.WriteString(fmt.Sprintf("- The generated %s code does not compile. Fix language-specific syntax errors.\n", req.Language))
+	case "test":
+		sb.WriteString("- The generated code compiles but fails its property test: the Field does not end up TrueValue/FalseValue under the forced condition. Check branch logic, variable scoping, or that the assignment actually happens inside the guarded branch.\n")
 	case "lint":
 		sb.WriteString("- The code fails lint/style checks. Fix code style issues, variable naming, or other quality issues.\n")
 	}
@@ -262,6 +284,9 @@ func (pi *PatternIterator) deriveExtension(language string) string {
 func (pi *PatternIterator) writePatternFile(req PatternRequest, content string) error {
 	ext := pi.deriveExtension(req.Language)
 	dir := filepath.Join(pi.patternsDir, req.Language)
+	if req.IsLogicGate {
+		dir = filepath.Join(dir, "logic")
+	}
 
 	// Create language directory if needed
 	if err := os.MkdirAll(dir, 0755); err != nil {

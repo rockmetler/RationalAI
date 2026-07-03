@@ -166,13 +166,16 @@ func TestAllTemplatesRender(t *testing.T) {
 		"Fields": []*FieldContext{
 			{Name: "id", GoType: "string", ZeroValue: `""`},
 		},
-		"Name":        "TestEntity",
-		"ProjectName": "test-project",
-		"Expression":  "test",
-		"TrueValue":   "true",
-		"FalseValue":  "false",
-		"Snippet":     "test",
-		"Field":       "id",  // Logic templates expect Field as string
+		"Name":         "TestEntity",
+		"ProjectName":  "test-project",
+		"Expression":   "test",
+		"TrueValue":    "true",
+		"FalseValue":   "false",
+		"Snippet":      "test",
+		"Field":        "id",   // Logic templates expect Field as string
+		"GoType":       "bool", // Logic-gate test templates expect GoType as string
+		"SnippetTrue":  "id = true",
+		"SnippetFalse": "id = false",
 		"DatabaseName": "testdb",
 		"HandlerName":  "ListItems",
 		"TableName":    "items",

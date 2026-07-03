@@ -1,0 +1,26 @@
+package probe
+
+import "testing"
+
+func TestEarlyReturnGate(t *testing.T) {
+	t.Run("true branch", func(t *testing.T) {
+		got := func() {{.GoType}} {
+			var {{.Field}} {{.GoType}}
+			{{.SnippetTrue}}
+			return {{.Field}}
+		}()
+		if got != {{.TrueValue}} {
+			t.Errorf("expected %v, got %v", {{.TrueValue}}, got)
+		}
+	})
+	t.Run("false branch (falls through to zero value)", func(t *testing.T) {
+		got := func() {{.GoType}} {
+			var {{.Field}} {{.GoType}}
+			{{.SnippetFalse}}
+			return {{.Field}}
+		}()
+		if got != {{zeroValue .GoType}} {
+			t.Errorf("expected zero value, got %v", got)
+		}
+	})
+}

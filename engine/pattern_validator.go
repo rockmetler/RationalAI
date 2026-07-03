@@ -26,7 +26,16 @@ var patternFixture = map[string]interface{}{
 		Name: "TestEntity",
 		Fields: []*workers.FieldContext{
 			{Name: "id", GoType: "string", ZeroValue: `""`},
-			{Name: "name", GoType: "string", ZeroValue: `""`},
+			{Name: "name", GoType: "string", ZeroValue: `""`,
+				Rules: []*workers.LogicRuleContext{{
+					Kind:       "computed",
+					PatternID:  "if_else",
+					Expression: `len(name) > 0`,
+					TrueValue:  `"valid"`,
+					FalseValue: `"invalid"`,
+					Snippet:    "if len(name) > 0 {\n\tname = \"valid\"\n} else {\n\tname = \"invalid\"\n}",
+				}},
+			},
 		},
 	}},
 	"Endpoints": []*workers.EndpointContext{
@@ -36,10 +45,11 @@ var patternFixture = map[string]interface{}{
 	"Fields":      []*workers.FieldContext{{Name: "id", GoType: "string", ZeroValue: `""`}},
 	"Name":        "TestEntity",
 	"ProjectName": "test-project",
-	"Expression":  "x > 0",
+	"Expression":  "id", // references the same var wrapLogicGateForValidation declares for Field, so it compiles standalone
 	"TrueValue":   "true",
 	"FalseValue":  "false",
 	"Field":       "id",
+	"GoType":      "bool",
 	"TableName":   "items",
 	"HandlerName": "ListItems",
 }
@@ -104,6 +114,48 @@ const eslintConfigJSON = `{
   "rules": { "no-unused-vars": "error" }
 }
 `
+
+// wrapLogicGateForValidation wraps a bare logic-gate snippet template (a
+// fragment like "if {{.Expression}} { {{.Field}} = {{.TrueValue}} }" with no
+// package clause or enclosing function) in a minimal valid Go template shell,
+// so template_syntax/template_render/compile gates can treat it as a real
+// file. Assignment-style patterns (simple_if, if_else, switch_case, ternary,
+// delegate) assign into the package-level {{.Field}} var and fall through to
+// the trailing return; early_return's bare `return` statement short-circuits
+// before it. The wrapped content is used for validation only -- the pattern
+// file written to disk keeps the original bare fragment.
+func wrapLogicGateForValidation(content string) string {
+	return "package probe\n\nvar {{.Field}} {{.GoType}}\n\nfunc probeLogicGate() {{.GoType}} {\n" +
+		content +
+		"\n\treturn {{.Field}}\n}\n"
+}
+
+// renderLogicSnippetForBool re-renders a logic-gate snippet with Expression
+// forced to a literal "true"/"false", so a linked test pattern can assert the
+// snippet's branch behavior mechanically without needing to solve the real
+// Expression's input domain (which isn't derivable from the flat rule data
+// alone -- see PATTERN_GUIDANCE.md).
+func renderLogicSnippetForBool(snippetContent string, ruleData map[string]string, forced bool) (string, error) {
+	forcedData := make(map[string]string, len(ruleData))
+	for k, v := range ruleData {
+		forcedData[k] = v
+	}
+	if forced {
+		forcedData["Expression"] = "true"
+	} else {
+		forcedData["Expression"] = "false"
+	}
+
+	tmpl, err := template.New("logic-gate-forced").Funcs(workers.FuncMap).Parse(snippetContent)
+	if err != nil {
+		return "", err
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, forcedData); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
 
 // validateTemplate checks template syntax and render.
 func validateTemplate(content string) *PatternValidationResult {
@@ -313,6 +365,124 @@ func validateCompile(content, language, extension, tmpDir string) *PatternValida
 	return &PatternValidationResult{
 		Passed: true,
 		Stage:  "compile",
+	}
+}
+
+// validateLogicGateTest runs the linked property test for a logic-gate
+// pattern (simple_if, if_else, ternary, early_return, switch_case,
+// delegate). It is a no-op (Passed: true) for any language other than "go"
+// or for any PatternName that isn't one of the 6 known logic-gate IDs. A
+// missing linked test file for a known logic-gate pattern is a hard failure:
+// a logic-gate pattern without a linked test defeats the purpose of this
+// gate.
+func validateLogicGateTest(req PatternRequest, content, ext, tmpDir, patternsDir string) *PatternValidationResult {
+	if req.Language != "go" {
+		return &PatternValidationResult{
+			Passed:  true,
+			Stage:   "test",
+			Summary: "test gate not supported for this language (skipped)",
+		}
+	}
+
+	registry := NewLogicPatternRegistry()
+	if registry.GetPattern(req.PatternName) == nil {
+		return &PatternValidationResult{
+			Passed:  true,
+			Stage:   "test",
+			Summary: "not a logic-gate pattern (skipped)",
+		}
+	}
+
+	testPatternPath := filepath.Join(patternsDir, req.Language, "logic", req.PatternName+"_test."+ext+".tmpl")
+	testPatternBytes, err := os.ReadFile(testPatternPath)
+	if err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "no linked test pattern found at " + testPatternPath,
+			FullOutput: err.Error(),
+		}
+	}
+
+	ruleData := map[string]string{
+		"Field":      patternFixture["Field"].(string),
+		"Expression": patternFixture["Expression"].(string),
+		"TrueValue":  patternFixture["TrueValue"].(string),
+		"FalseValue": patternFixture["FalseValue"].(string),
+		"GoType":     patternFixture["GoType"].(string),
+	}
+
+	snippetTrue, err := renderLogicSnippetForBool(content, ruleData, true)
+	if err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "failed to render true-branch snippet: " + err.Error(),
+			FullOutput: err.Error(),
+		}
+	}
+	snippetFalse, err := renderLogicSnippetForBool(content, ruleData, false)
+	if err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "failed to render false-branch snippet: " + err.Error(),
+			FullOutput: err.Error(),
+		}
+	}
+
+	testData := map[string]string{
+		"Field":        ruleData["Field"],
+		"TrueValue":    ruleData["TrueValue"],
+		"FalseValue":   ruleData["FalseValue"],
+		"GoType":       ruleData["GoType"],
+		"SnippetTrue":  snippetTrue,
+		"SnippetFalse": snippetFalse,
+	}
+
+	testTmpl, err := template.New("logic-gate-test").Funcs(workers.FuncMap).Parse(string(testPatternBytes))
+	if err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "failed to parse linked test pattern: " + err.Error(),
+			FullOutput: err.Error(),
+		}
+	}
+	var testBuf bytes.Buffer
+	if err := testTmpl.Execute(&testBuf, testData); err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "failed to render linked test pattern: " + err.Error(),
+			FullOutput: err.Error(),
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(tmpDir, "probe_test.go"), testBuf.Bytes(), 0644); err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    "failed to write probe_test.go: " + err.Error(),
+			FullOutput: err.Error(),
+		}
+	}
+
+	cmd := exec.Command("go", "test", "./...")
+	cmd.Dir = tmpDir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return &PatternValidationResult{
+			Passed:     false,
+			Stage:      "test",
+			Summary:    firstLine(string(out)),
+			FullOutput: string(out),
+		}
+	}
+
+	return &PatternValidationResult{
+		Passed: true,
+		Stage:  "test",
 	}
 }
 

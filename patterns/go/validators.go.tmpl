@@ -1,16 +1,28 @@
 package main
 
 {{range .Entities}}
-func Validate{{.Name}}(t {{.Name}}) error {
+func Validate{{.Name}}(t *{{.Name}}) error {
 	// TODO: Add {{.Name}}-specific validation rules
 	// Examples:
 	// - Required field validation
 	// - String length validation
 	// - Format validation (email, phone, etc)
+
+	// Alias fields as local variables (using their raw names, matching what
+	// business-rule snippets reference) so rule snippets below resolve
+	// correctly and their effect is written back to t at the end -- a rule's
+	// own target field is always its raw name; a rule's Expression
+	// referencing a *different* field is not guaranteed to resolve if it
+	// uses a different casing than that field's raw name.
+{{range .Fields}}	{{.Name}} := t.{{fieldName .Name}}
+{{end}}
 {{range .Fields}}{{range .Rules}}
 	// Business logic rule: {{.Expression}}
 	{{.Snippet}}
 {{end}}{{end}}
+
+{{range .Fields}}	t.{{fieldName .Name}} = {{.Name}}
+{{end}}
 	return nil
 }
 {{end}}

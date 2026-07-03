@@ -9,12 +9,7 @@ type {{.Name}} struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-{{range .Fields}}{{range .Rules}}// TODO: Apply business logic rule for {{.Field}}: {{.Expression}}
-// Pattern: {{.Kind}}
-{{.Snippet}}
-
-{{end}}{{end}}
 func (t *{{.Name}}) Validate() error {
-	return Validate{{.Name}}(*t)
+	return Validate{{.Name}}(t)
 }
 {{end}}
