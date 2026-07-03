@@ -245,11 +245,13 @@ type Card struct {
 	Warning     string    // optional note about constraint mismatches
 }
 
-// CardDeck displays a paged deck of architecture cards and returns the selected card index
-// Displays up to 3 cards per page with pagination
-func (u *UI) CardDeck(cards []*Card) int {
+// CardDeck displays a paged deck of architecture cards. A numeric pick
+// returns (index, ""); typing free text instead of a number (anything other
+// than a page number, "n", or "p") is treated as a natural-language
+// refinement request and returns (-1, thatText).
+func (u *UI) CardDeck(cards []*Card) (int, string) {
 	if len(cards) == 0 {
-		return -1
+		return -1, ""
 	}
 
 	currentPage := 0
@@ -287,10 +289,12 @@ func (u *UI) CardDeck(cards []*Card) int {
 		if currentPage > 0 {
 			fmt.Printf("[P] Previous page\n")
 		}
+		fmt.Printf("Or type a refinement request (e.g. \"show me something more read-optimized\")\n")
 
 		fmt.Printf("\nChoice: ")
-		input, _ := u.reader.ReadString('\n')
-		input = strings.TrimSpace(strings.ToLower(input))
+		rawInput, _ := u.reader.ReadString('\n')
+		rawInput = strings.TrimSpace(rawInput)
+		input := strings.ToLower(rawInput)
 
 		// Parse input
 		if input == "n" && end < len(cards) {
@@ -306,10 +310,16 @@ func (u *UI) CardDeck(cards []*Card) int {
 		var choice int
 		_, err := fmt.Sscanf(input, "%d", &choice)
 		if err == nil && choice >= 1 && choice <= numOptions {
-			return start + choice - 1 // Return global index
+			return start + choice - 1, "" // Return global index
 		}
 
-		fmt.Print("Invalid choice. Please try again: ")
+		if rawInput == "" {
+			fmt.Print("Invalid choice. Please try again: ")
+			continue
+		}
+
+		// Anything else is treated as a free-text refinement request
+		return -1, rawInput
 	}
 }
 

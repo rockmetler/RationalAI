@@ -64,6 +64,16 @@ func NewRequestDelta(intent string) *RequestDelta {
 	}
 }
 
+// IsEmpty reports whether this delta describes no changes at all.
+func (d *RequestDelta) IsEmpty() bool {
+	return len(d.EntityDeltas) == 0 &&
+		len(d.EndpointDeltas) == 0 &&
+		len(d.AddEntities) == 0 &&
+		len(d.AddEndpoints) == 0 &&
+		len(d.RemoveEntities) == 0 &&
+		len(d.RemoveEndpoints) == 0
+}
+
 // GetOrCreateEntityDelta gets or creates delta for an entity
 func (d *RequestDelta) GetOrCreateEntityDelta(name string) *EntityDelta {
 	if d.EntityDeltas[name] == nil {
@@ -163,4 +173,56 @@ func (r *Request) ApplyDelta(delta *RequestDelta) (*Request, error) {
 	}
 
 	return merged, nil
+}
+
+// ApplyArchitectureDelta applies an ArchitectureDelta (Verb/Preferences/
+// Constraints changes) to a Request, returning a new Request. Unlike
+// ApplyDelta, this never fails validation -- any field left unset on the
+// delta simply means "no change" for that field.
+func (r *Request) ApplyArchitectureDelta(delta *ArchitectureDelta) *Request {
+	merged := r.Clone()
+
+	if delta.Verb != "" {
+		merged.Verb = delta.Verb
+	}
+
+	if delta.Preferences != nil {
+		merged.Preferences = delta.Preferences
+	}
+
+	if delta.Constraints != nil {
+		merged.Constraints.Hard = applyStringDelta(merged.Constraints.Hard, delta.Constraints.AddHard, delta.Constraints.RemoveHard)
+		merged.Constraints.Soft = applyStringDelta(merged.Constraints.Soft, delta.Constraints.AddSoft, delta.Constraints.RemoveSoft)
+	}
+
+	return merged
+}
+
+// applyStringDelta returns a new slice with add items appended (skipping
+// duplicates already present) and remove items dropped.
+func applyStringDelta(current, add, remove []string) []string {
+	removeSet := make(map[string]bool, len(remove))
+	for _, r := range remove {
+		removeSet[r] = true
+	}
+
+	result := make([]string, 0, len(current)+len(add))
+	for _, item := range current {
+		if !removeSet[item] {
+			result = append(result, item)
+		}
+	}
+
+	existing := make(map[string]bool, len(result))
+	for _, item := range result {
+		existing[item] = true
+	}
+	for _, item := range add {
+		if !existing[item] {
+			result = append(result, item)
+			existing[item] = true
+		}
+	}
+
+	return result
 }

@@ -130,10 +130,15 @@ func (g *GemmaParser) IsAvailable() bool {
 }
 
 // Generate implements the LLMClient interface
-// Sends a raw prompt to Gemma and returns the response text
+// Sends a raw prompt to Gemma and returns the response text. Used generically
+// by IntentMapper, ArchitectureRefiner, and PatternIterator, each of which
+// describes its own desired output shape in the prompt text itself -- so,
+// unlike Parse, this does NOT constrain Ollama's structured output to the
+// full Request JSON schema (that constraint would silently override
+// whatever shape the caller's prompt actually asked for).
 func (g *GemmaParser) Generate(prompt string) (string, error) {
 	start := time.Now()
-	resp, err := g.callOllama(prompt)
+	resp, err := g.callOllama(prompt, nil)
 	duration := time.Since(start)
 	fmt.Fprintf(os.Stderr, "[GEMMA] Generate() completed in %.2fs\n", duration.Seconds())
 	debugLog("Generate() completed in %.2fs", duration.Seconds())
@@ -158,7 +163,7 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 		debugLog("Built prompt (length=%d)", len(prompt))
 
 		callStart := time.Now()
-		resp, err := g.callOllama(prompt)
+		resp, err := g.callOllama(prompt, getRequestSchema())
 		callDuration := time.Since(callStart)
 		fmt.Fprintf(os.Stderr, "[GEMMA] Ollama call (attempt %d) completed in %.2fs\n", attempt+1, callDuration.Seconds())
 		debugLog("Ollama call completed in %.2fs", callDuration.Seconds())
@@ -246,13 +251,15 @@ func (g *GemmaParser) Parse(userInput string) (*Request, error) {
 	return nil, fmt.Errorf("Gemma parsing failed after %d attempts: %w", maxRetries+1, lastErr)
 }
 
-// callOllama makes a request to the Ollama API
-func (g *GemmaParser) callOllama(prompt string) (string, error) {
+// callOllama makes a request to the Ollama API. format constrains Ollama's
+// structured output to a JSON schema; pass nil for unconstrained output
+// (the prompt itself describes the desired shape).
+func (g *GemmaParser) callOllama(prompt string, format interface{}) (string, error) {
 	ollamaReq := OllamaRequest{
 		Model:  g.config.Model,
 		Prompt: prompt,
 		Stream: false,
-		Format: getRequestSchema(), // Constrain output to valid JSON schema
+		Format: format,
 	}
 
 	body, err := json.Marshal(ollamaReq)

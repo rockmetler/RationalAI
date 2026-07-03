@@ -16,6 +16,8 @@ type LLMClient interface {
 type IntentMapper struct {
 	// LLM backend (Gemma, Claude API, etc.)
 	llm LLMClient
+	// maxRetries bounds self-correction attempts on bad LLM output (default 3)
+	maxRetries int
 }
 
 // NewIntentMapper creates a new intent mapper
@@ -28,7 +30,9 @@ func (im *IntentMapper) SetLLM(llm LLMClient) {
 	im.llm = llm
 }
 
-// MapIntent converts user intent to RequestDelta
+// MapIntent converts user intent to RequestDelta, retrying with a corrective
+// reprompt if the LLM's response fails to parse or fails validation --
+// mirrors PatternIterator.Generate's retry-with-reprompt shape.
 func (im *IntentMapper) MapIntent(intent string, current *Request) (*RequestDelta, error) {
 	if intent == "" {
 		return nil, fmt.Errorf("intent cannot be empty")
@@ -38,25 +42,37 @@ func (im *IntentMapper) MapIntent(intent string, current *Request) (*RequestDelt
 		return nil, fmt.Errorf("current Request cannot be nil")
 	}
 
-	// Build prompt for LLM
-	prompt := im.buildPrompt(intent, current)
-
-	// Call LLM (interface will be Gemma or Claude API client)
-	// For now, placeholder - user will wire this up
-	response := im.callLLM(prompt)
-
-	// Parse response as RequestDelta
-	delta, err := im.parseResponse(response, current)
-	if err != nil {
-		return nil, fmt.Errorf("failed to parse LLM response: %w", err)
+	maxRetries := im.maxRetries
+	if maxRetries <= 0 {
+		maxRetries = 3
 	}
 
-	// Validate delta against current Request
-	if err := im.validateDelta(delta, current); err != nil {
-		return nil, fmt.Errorf("invalid delta generated: %w", err)
+	var lastErr error
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		var prompt string
+		if attempt == 0 {
+			prompt = im.buildPrompt(intent, current)
+		} else {
+			prompt = im.buildRetryPrompt(intent, current, lastErr)
+		}
+
+		response := im.callLLM(prompt)
+
+		delta, err := im.parseResponse(response, current)
+		if err != nil {
+			lastErr = fmt.Errorf("failed to parse LLM response: %w", err)
+			continue
+		}
+
+		if err := im.validateDelta(delta, current); err != nil {
+			lastErr = fmt.Errorf("invalid delta generated: %w", err)
+			continue
+		}
+
+		return delta, nil
 	}
 
-	return delta, nil
+	return nil, fmt.Errorf("failed to map intent after %d attempts: %w", maxRetries, lastErr)
 }
 
 // buildPrompt constructs the prompt for the LLM
@@ -101,8 +117,62 @@ Rules:
 3. Return ONLY the JSON object, no explanation
 4. All field names in camelCase
 5. Types must be valid Go types (string, int, float64, date, timestamp, etc.)
+6. To delete an ENTIRE entity, put its name in the top-level "removeEntities" array. Do NOT express this by listing all of its fields under entityDeltas.<Entity>.removeFields -- that leaves an empty entity behind instead of deleting it.
+7. Only use entityDeltas.<Entity>.removeFields when the entity should still exist afterward, just without that specific field
 
 Generate the delta:`, string(currentJSON), intent)
+
+	return prompt
+}
+
+// buildRetryPrompt constructs a corrective reprompt after a failed attempt,
+// restating the intent and the current structure alongside what went wrong.
+func (im *IntentMapper) buildRetryPrompt(intent string, current *Request, lastErr error) string {
+	currentJSON, _ := json.MarshalIndent(current, "", "  ")
+
+	prompt := fmt.Sprintf(`Your previous response could not be used.
+
+## Error
+%s
+
+## Current Code Structure
+%s
+
+## User Intent
+"%s"
+
+Generate ONLY a valid JSON RequestDelta with this structure:
+{
+  "entityDeltas": {
+    "EntityName": {
+      "addFields": [{"name": "fieldName", "type": "string", "required": true}],
+      "removeFields": ["fieldToRemove"],
+      "modifyFields": {}
+    }
+  },
+  "endpointDeltas": {
+    "/path": {
+      "newMethod": "GET",
+      "newPath": "/newpath",
+      "newAccepts": "Entity",
+      "newReturns": "Entity"
+    }
+  },
+  "addEntities": [],
+  "addEndpoints": [],
+  "removeEntities": [],
+  "removeEndpoints": []
+}
+
+Rules:
+1. Only include fields you're modifying (omit empty maps/arrays)
+2. Entity names and endpoint paths must reference names that already exist in the current structure above -- do not invent new entity/endpoint names to modify, use "addEntities"/"addEndpoints" for genuinely new ones
+3. Return ONLY the JSON object, no explanation, no markdown code fences
+4. All field names in camelCase
+5. Types must be valid Go types (string, int, float64, date, timestamp, etc.)
+6. To delete an ENTIRE entity, put its name in the top-level "removeEntities" array -- do not list all of its fields under entityDeltas.<Entity>.removeFields instead
+
+Generate the corrected delta:`, lastErr.Error(), string(currentJSON), intent)
 
 	return prompt
 }
@@ -202,6 +272,24 @@ func (im *IntentMapper) parseResponse(response string, current *Request) (*Reque
 				if endpoint != nil {
 					delta.AddEndpoints = append(delta.AddEndpoints, endpoint)
 				}
+			}
+		}
+	}
+
+	// Parse removed entities
+	if removeEntities, ok := deltaData["removeEntities"].([]interface{}); ok {
+		for _, name := range removeEntities {
+			if s, ok := name.(string); ok {
+				delta.RemoveEntities = append(delta.RemoveEntities, s)
+			}
+		}
+	}
+
+	// Parse removed endpoints
+	if removeEndpoints, ok := deltaData["removeEndpoints"].([]interface{}); ok {
+		for _, path := range removeEndpoints {
+			if s, ok := path.(string); ok {
+				delta.RemoveEndpoints = append(delta.RemoveEndpoints, s)
 			}
 		}
 	}
@@ -311,6 +399,28 @@ func (im *IntentMapper) validateDelta(delta *RequestDelta, current *Request) err
 		if current.GetEndpoint(newEndpoint.Path) != nil {
 			return fmt.Errorf("endpoint already exists: %s", newEndpoint.Path)
 		}
+	}
+
+	// Check removed entities/endpoints actually exist -- RemoveEntity/
+	// RemoveEndpoint silently no-op on an unknown name, which would
+	// otherwise let a misspelled or misremembered name through as a
+	// silent no-op instead of a retried failure.
+	for _, name := range delta.RemoveEntities {
+		if current.GetEntity(name) == nil {
+			return fmt.Errorf("cannot remove entity that does not exist: %s", name)
+		}
+	}
+	for _, path := range delta.RemoveEndpoints {
+		if current.GetEndpoint(path) == nil {
+			return fmt.Errorf("cannot remove endpoint that does not exist: %s", path)
+		}
+	}
+
+	// Reject a delta that describes no actual change at all -- otherwise a
+	// confused LLM response that parses fine but changes nothing silently
+	// "succeeds," rather than triggering a corrective retry.
+	if delta.IsEmpty() {
+		return fmt.Errorf("delta contains no changes -- the request may not have been understood")
 	}
 
 	return nil

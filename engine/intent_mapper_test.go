@@ -167,6 +167,139 @@ func TestBuildPrompt(t *testing.T) {
 	t.Log("✓ Prompt building works")
 }
 
+// stubLLMClient returns a canned response per call, in order, and counts calls.
+type stubLLMClient struct {
+	responses []string
+	calls     int
+}
+
+func (s *stubLLMClient) Generate(prompt string) (string, error) {
+	idx := s.calls
+	s.calls++
+	if idx >= len(s.responses) {
+		idx = len(s.responses) - 1
+	}
+	return s.responses[idx], nil
+}
+
+func TestMapIntent_RetriesOnBadJSONThenSucceeds(t *testing.T) {
+	req := NewRequest("req1", "test", "test")
+	req.AddEntity("Task")
+
+	stub := &stubLLMClient{responses: []string{
+		"not json at all",
+		"still not json",
+		`{"entityDeltas":{"Task":{"addFields":[{"name":"priority","type":"int","required":true}]}}}`,
+	}}
+
+	mapper := NewIntentMapper()
+	mapper.SetLLM(stub)
+	mapper.maxRetries = 5
+
+	delta, err := mapper.MapIntent("add a priority field", req)
+	if err != nil {
+		t.Fatalf("expected success after retries, got: %v", err)
+	}
+	if stub.calls != 3 {
+		t.Errorf("expected 3 LLM calls (2 failures + 1 success), got %d", stub.calls)
+	}
+	if len(delta.EntityDeltas["Task"].AddFields) != 1 {
+		t.Errorf("expected the successful delta to be returned, got %+v", delta)
+	}
+}
+
+func TestMapIntent_RemoveEntity(t *testing.T) {
+	req := NewRequest("req1", "guitar shop", "guitars")
+	req.AddEntity("Guitar")
+	req.AddEntity("GuitarShop")
+
+	stub := &stubLLMClient{responses: []string{
+		`{"removeEntities":["GuitarShop"]}`,
+	}}
+	mapper := NewIntentMapper()
+	mapper.SetLLM(stub)
+
+	delta, err := mapper.MapIntent("remove the GuitarShop entity, we are the seller not a tracked entity", req)
+	if err != nil {
+		t.Fatalf("expected success, got: %v", err)
+	}
+	if len(delta.RemoveEntities) != 1 || delta.RemoveEntities[0] != "GuitarShop" {
+		t.Fatalf("expected RemoveEntities=[GuitarShop], got %v", delta.RemoveEntities)
+	}
+
+	newReq, err := req.ApplyDelta(delta)
+	if err != nil {
+		t.Fatalf("ApplyDelta failed: %v", err)
+	}
+	if newReq.GetEntity("GuitarShop") != nil {
+		t.Errorf("expected GuitarShop to be removed, but it's still present")
+	}
+	if newReq.GetEntity("Guitar") == nil {
+		t.Errorf("expected Guitar to remain, but it was removed too")
+	}
+}
+
+func TestMapIntent_RetriesOnEmptyDelta(t *testing.T) {
+	req := NewRequest("req1", "guitar shop", "guitars")
+	req.AddEntity("Guitar")
+	req.AddEntity("GuitarShop")
+
+	stub := &stubLLMClient{responses: []string{
+		`{}`, // parses fine, validates fine, but changes nothing -- must be retried, not accepted
+		`{"removeEntities":["GuitarShop"]}`,
+	}}
+	mapper := NewIntentMapper()
+	mapper.SetLLM(stub)
+
+	delta, err := mapper.MapIntent("we are the seller, not a tracked entity", req)
+	if err != nil {
+		t.Fatalf("expected eventual success, got: %v", err)
+	}
+	if stub.calls != 2 {
+		t.Errorf("expected the empty-delta response to be retried (2 calls), got %d", stub.calls)
+	}
+	if len(delta.RemoveEntities) != 1 {
+		t.Errorf("expected the corrected delta to be returned, got %+v", delta)
+	}
+}
+
+func TestMapIntent_RejectsRemovingNonexistentEntity(t *testing.T) {
+	req := NewRequest("req1", "guitar shop", "guitars")
+	req.AddEntity("Guitar")
+
+	stub := &stubLLMClient{responses: []string{`{"removeEntities":["Shop"]}`}}
+	mapper := NewIntentMapper()
+	mapper.SetLLM(stub)
+	mapper.maxRetries = 1
+
+	_, err := mapper.MapIntent("remove the shop", req)
+	if err == nil {
+		t.Fatal("expected error for removing a nonexistent entity, got success")
+	}
+}
+
+func TestMapIntent_ExhaustsRetriesAndFails(t *testing.T) {
+	req := NewRequest("req1", "test", "test")
+	req.AddEntity("Task")
+
+	stub := &stubLLMClient{responses: []string{"not json", "still not json", "nope"}}
+
+	mapper := NewIntentMapper()
+	mapper.SetLLM(stub)
+	mapper.maxRetries = 3
+
+	_, err := mapper.MapIntent("add a priority field", req)
+	if err == nil {
+		t.Fatal("expected error after exhausting retries")
+	}
+	if stub.calls != 3 {
+		t.Errorf("expected exactly 3 LLM calls (maxRetries), got %d", stub.calls)
+	}
+	if !contains(err.Error(), "3 attempts") {
+		t.Errorf("expected error to mention attempt count, got: %v", err)
+	}
+}
+
 func TestIntentMapper_Stub(t *testing.T) {
 	// This test verifies the intent mapper structure is ready
 	// Actual LLM integration will be wired up later

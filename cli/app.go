@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -105,47 +106,50 @@ func (a *App) runGenerate() error {
 		return err
 	}
 
-	// Step 2: Find options
+	// Step 2: Find options, with a refinement loop
 	a.UI.Section("Step 2: Finding Architecture Options")
-	lib := library.NewWithDiskPatterns("./patterns")
-	agg := engine.NewAggregator(lib)
 
-	options, err := agg.FindOptions(req)
+	cards, options, err := a.buildArchitectureCards(req)
 	if err != nil {
 		a.UI.Error(fmt.Sprintf("Aggregation failed: %v", err))
 		return err
 	}
 
-	engine.SortOptions(options)
+	var selectedOpt *engine.AggregationOption
+	for {
+		selected, refineText := a.UI.CardDeck(cards)
+		if refineText == "" {
+			selectedOpt = options[selected]
+			break
+		}
 
-	// Convert AggregationOption to Card for the deck UI
-	cards := make([]*Card, len(options))
-	archList := lib.ListArchitectures()
-	for i, opt := range options {
-		// Find the Architecture object to get Verb
-		var arch *library.Architecture
-		for _, a := range archList {
-			if a.ID == opt.Architecture {
-				arch = a
-				break
+		refiner := engine.NewArchitectureRefiner()
+		if a.UsingLocalLLM && a.Parser != nil {
+			refiner.SetLLM(a.Parser)
+		}
+		delta, err := refiner.Refine(refineText, req)
+		if err != nil {
+			a.UI.Error(fmt.Sprintf("Couldn't understand that refinement: %v", err))
+			continue
+		}
+		newReq := req.ApplyArchitectureDelta(delta)
+
+		newCards, newOptions, err := a.buildArchitectureCards(newReq)
+		if err != nil {
+			var appErr *engine.AppError
+			if errors.As(err, &appErr) && appErr.Code == "NOT_FOUND" {
+				a.UI.Info(fmt.Sprintf("No architectures support that yet (%s) — keeping current options.", newReq.Verb))
+				continue
 			}
+			a.UI.Error(fmt.Sprintf("Refinement failed: %v", err))
+			continue
 		}
-
-		card := &Card{
-			Title:       arch.Name,
-			Verb:        arch.Verb,
-			Description: arch.Description,
-			Patterns:    opt.Patterns,
-			Score:       opt.Score,
-			Efficiency:  0.85,  // TODO: calculate from patterns
-			Readability: 0.85,  // TODO: calculate from patterns
-			Complexity:  0.5,   // TODO: calculate from patterns
+		*req = *newReq
+		cards, options = newCards, newOptions
+		if delta.Reasoning != "" {
+			a.UI.Info(delta.Reasoning)
 		}
-		cards[i] = card
 	}
-
-	selected := a.UI.CardDeck(cards)
-	selectedOpt := options[selected]
 
 	a.UI.Success(fmt.Sprintf("Selected: %s (Score: %.2f)", selectedOpt.Architecture, selectedOpt.Score))
 
@@ -184,6 +188,49 @@ func (a *App) runGenerate() error {
 	a.UI.Summary(projectPath, selectedOpt.Files, duration, 6)
 
 	return nil
+}
+
+// buildArchitectureCards scores architecture options for req and converts
+// them into Cards for the deck UI. Called once initially and again after
+// every architecture-stage refinement.
+func (a *App) buildArchitectureCards(req *engine.Request) ([]*Card, []*engine.AggregationOption, error) {
+	lib := library.NewWithDiskPatterns("./patterns")
+	agg := engine.NewAggregator(lib)
+
+	options, err := agg.FindOptions(req)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	engine.SortOptions(options)
+
+	// Convert AggregationOption to Card for the deck UI
+	cards := make([]*Card, len(options))
+	archList := lib.ListArchitectures()
+	for i, opt := range options {
+		// Find the Architecture object to get Verb
+		var arch *library.Architecture
+		for _, candidate := range archList {
+			if candidate.ID == opt.Architecture {
+				arch = candidate
+				break
+			}
+		}
+
+		card := &Card{
+			Title:       arch.Name,
+			Verb:        arch.Verb,
+			Description: arch.Description,
+			Patterns:    opt.Patterns,
+			Score:       opt.Score,
+			Efficiency:  0.85, // TODO: calculate from patterns
+			Readability: 0.85, // TODO: calculate from patterns
+			Complexity:  0.5,  // TODO: calculate from patterns
+		}
+		cards[i] = card
+	}
+
+	return cards, options, nil
 }
 
 // RunPatternAdd orchestrates interactive pattern generation and validation with Gemma.
@@ -685,9 +732,8 @@ func (a *App) reviewSchema(req *engine.Request) error {
 		}
 
 		a.UI.ShowSchema(displayEntities)
-		fmt.Println("\nCommands: ok | add entity <Name> | add field <Entity> <Field> <Type>")
-		fmt.Println("          remove entity <Name> | remove field <Entity> <Field>")
-		fmt.Println("          enrich <Entity> | enrich all | help")
+		fmt.Println("\nType 'ok' to proceed, 'enrich <Entity>'/'enrich all' to ask Gemma for more fields,")
+		fmt.Println("'help' for details, or describe any change in plain English (e.g. \"cars need a mileage field, drop color\").")
 
 		cmd := a.UI.SchemaCommand()
 		if cmd == "" || cmd == "ok" || cmd == "done" || cmd == "approve" {
@@ -703,45 +749,9 @@ func (a *App) reviewSchema(req *engine.Request) error {
 		case parts[0] == "help":
 			fmt.Println("\nAvailable commands:")
 			fmt.Println("  ok              - Approve schema and proceed to architecture selection")
-			fmt.Println("  add entity <Name> - Add a new entity")
-			fmt.Println("  add field <Entity> <Field> <Type> - Add a field to an entity")
-			fmt.Println("  remove entity <Name> - Remove an entity")
-			fmt.Println("  remove field <Entity> <Field> - Remove a field from an entity")
 			fmt.Println("  enrich <Entity> - Ask Gemma to add fields to an entity")
 			fmt.Println("  enrich all      - Ask Gemma to enrich all entities")
-
-		case len(parts) >= 3 && parts[0] == "add" && parts[1] == "entity":
-			name := parts[2]
-			req.AddEntity(name)
-			a.UI.Success(fmt.Sprintf("Added entity: %s", name))
-
-		case len(parts) >= 5 && parts[0] == "add" && parts[1] == "field":
-			entityName := parts[2]
-			fieldName := parts[3]
-			fieldType := parts[4]
-			entity := req.GetEntity(entityName)
-			if entity == nil {
-				a.UI.Error(fmt.Sprintf("Entity '%s' not found", entityName))
-				continue
-			}
-			entity.AddField(fieldName, fieldType)
-			a.UI.Success(fmt.Sprintf("Added field %s (%s) to %s", fieldName, fieldType, entityName))
-
-		case len(parts) >= 3 && parts[0] == "remove" && parts[1] == "entity":
-			name := parts[2]
-			req.RemoveEntity(name)
-			a.UI.Success(fmt.Sprintf("Removed entity: %s", name))
-
-		case len(parts) >= 4 && parts[0] == "remove" && parts[1] == "field":
-			entityName := parts[2]
-			fieldName := parts[3]
-			entity := req.GetEntity(entityName)
-			if entity == nil {
-				a.UI.Error(fmt.Sprintf("Entity '%s' not found", entityName))
-				continue
-			}
-			entity.RemoveField(fieldName)
-			a.UI.Success(fmt.Sprintf("Removed field %s from %s", fieldName, entityName))
+			fmt.Println("  <anything else> - Describe a change in plain English; Gemma maps it to a structural delta")
 
 		case parts[0] == "enrich" && len(parts) >= 2:
 			if parts[1] == "all" {
@@ -759,7 +769,29 @@ func (a *App) reviewSchema(req *engine.Request) error {
 			}
 
 		default:
-			a.UI.Info("Unknown command. Type 'help' for available commands.")
+			if !a.UsingLocalLLM || a.Parser == nil {
+				a.UI.Info("Gemma not available - only 'ok', 'enrich', and 'help' commands work without it.")
+				continue
+			}
+
+			mapper := engine.NewIntentMapper()
+			mapper.SetLLM(a.Parser)
+
+			delta, err := mapper.MapIntent(cmd, req)
+			if err != nil {
+				a.UI.Error(fmt.Sprintf("Couldn't understand that refinement: %v", err))
+				continue
+			}
+
+			newReq, err := req.ApplyDelta(delta)
+			if err != nil {
+				a.UI.Error(fmt.Sprintf("Failed to apply change: %v", err))
+				continue
+			}
+
+			a.showChangeSummary(req, newReq)
+			*req = *newReq // ApplyDelta returns a clone; propagate through the existing pointer
+			a.UI.Success("Applied.")
 		}
 	}
 }
