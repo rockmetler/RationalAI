@@ -58,7 +58,7 @@ func NewApp() *App {
 	return app
 }
 
-// Run executes the full RationalAI flow
+// Run executes the main menu and dispatches to workflows.
 func (a *App) Run() error {
 	a.UI.Header("RationalAI - Code Generation")
 
@@ -71,6 +71,24 @@ func (a *App) Run() error {
 	}
 	fmt.Println()
 
+	// Main menu
+	choices := []*ChoiceOption{
+		{Title: "Generate code", Description: "Generate a new project from intent"},
+		{Title: "Add a pattern", Description: "Use Gemma to build and validate a new template pattern"},
+	}
+	action := a.UI.Choice(choices)
+
+	switch action {
+	case 0:
+		return a.runGenerate()
+	case 1:
+		return a.RunPatternAdd()
+	}
+	return nil
+}
+
+// runGenerate executes the full RationalAI generation flow.
+func (a *App) runGenerate() error {
 	// Step 1: Create or parse request
 	req, err := a.parseIntent()
 	if err != nil {
@@ -166,6 +184,113 @@ func (a *App) Run() error {
 	a.UI.Summary(projectPath, selectedOpt.Files, duration, 6)
 
 	return nil
+}
+
+// RunPatternAdd orchestrates interactive pattern generation and validation with Gemma.
+func (a *App) RunPatternAdd() error {
+	if !a.UsingLocalLLM || a.Parser == nil {
+		a.UI.Error("Pattern generation requires Gemma (Ollama) to be running.")
+		a.UI.Info("Install Ollama from https://ollama.ai and run 'ollama pull gemma:7b', then start the Ollama service.")
+		return fmt.Errorf("LLM not available")
+	}
+
+	a.UI.Header("RationalAI - Add Pattern")
+
+	// Collect language
+	languages := a.getAvailableLanguages()
+	if len(languages) == 0 {
+		a.UI.Error("No language directories found in ./patterns")
+		return fmt.Errorf("no languages available")
+	}
+
+	lang := a.selectLanguage(languages)
+
+	// Collect pattern name and description
+	patternName := a.UI.Prompt("Pattern name (e.g., strategy, observer, repository)")
+	description := a.UI.Prompt("Describe what this pattern should do")
+
+	// Build request
+	req := engine.PatternRequest{
+		Language:      lang,
+		PatternName:   patternName,
+		Description:   description,
+		MaxIterations: 30,
+	}
+
+	// Create iterator and run generation
+	iterator := engine.NewPatternIterator(a.Parser, "./patterns")
+	iterator.SetProgressWriter(os.Stdout)
+
+	a.UI.Section("Generating Pattern")
+	fmt.Printf("Language: %s\nPattern: %s\nMax iterations: %d\n\n", lang, patternName, req.MaxIterations)
+
+	result, err := iterator.Generate(req)
+	if err != nil {
+		a.UI.Error(fmt.Sprintf("Generation failed: %v", err))
+		return err
+	}
+
+	if result.Success {
+		ext := a.deriveExtensionForDisplay(lang)
+		filepath := fmt.Sprintf("patterns/%s/%s.%s.tmpl", lang, patternName, ext)
+		a.UI.Success(fmt.Sprintf("Pattern created successfully in %d iteration(s)", result.Iterations))
+		a.UI.Success(fmt.Sprintf("Added: %s", filepath))
+		fmt.Println()
+		a.UI.Info("The pattern is now available for code generation.")
+		return nil
+	}
+
+	a.UI.Error(fmt.Sprintf("Pattern could not be validated after %d iterations", result.Iterations))
+	if len(result.Errors) > 0 {
+		fmt.Println("\nFailed validation stages:")
+		for _, err := range result.Errors {
+			fmt.Printf("  Iteration %d (%s): %s\n", err.Iteration, err.Stage, err.Summary)
+		}
+	}
+	return fmt.Errorf("pattern generation exhausted retries")
+}
+
+// getAvailableLanguages returns the list of language directories in patterns/.
+func (a *App) getAvailableLanguages() []string {
+	entries, err := os.ReadDir("./patterns")
+	if err != nil {
+		return []string{}
+	}
+
+	var languages []string
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != "logic" && !strings.Contains(entry.Name(), ".") {
+			languages = append(languages, entry.Name())
+		}
+	}
+	return languages
+}
+
+// selectLanguage prompts the user to choose a language from the available list.
+func (a *App) selectLanguage(languages []string) string {
+	choices := make([]*ChoiceOption, len(languages))
+	for i, lang := range languages {
+		choices[i] = &ChoiceOption{
+			Title:       lang,
+			Description: "",
+		}
+	}
+	selected := a.UI.Choice(choices)
+	return languages[selected]
+}
+
+// deriveExtensionForDisplay maps language to file extension for display purposes.
+func (a *App) deriveExtensionForDisplay(language string) string {
+	switch language {
+	case "csharp", "c#":
+		return "cs"
+	case "python":
+		return "py"
+	case "typescript":
+		return "ts"
+	default:
+		return language
+	}
 }
 
 // RunEdit runs the semantic edit loop workflow
