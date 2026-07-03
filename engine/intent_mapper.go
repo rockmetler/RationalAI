@@ -91,7 +91,7 @@ User Intent:
 Generate ONLY a valid JSON RequestDelta with this structure:
 {
   "entityDeltas": {
-    "EntityName": {
+    "ExistingEntityName": {
       "addFields": [{"name": "fieldName", "type": "string", "required": true}],
       "removeFields": ["fieldToRemove"],
       "modifyFields": {}
@@ -105,7 +105,9 @@ Generate ONLY a valid JSON RequestDelta with this structure:
       "newReturns": "Entity"
     }
   },
-  "addEntities": [],
+  "addEntities": [
+    {"name": "BrandNewEntityName", "fields": [{"name": "id", "type": "uuid", "required": true}, {"name": "fieldName", "type": "string", "required": true}]}
+  ],
   "addEndpoints": [],
   "removeEntities": [],
   "removeEndpoints": []
@@ -113,12 +115,13 @@ Generate ONLY a valid JSON RequestDelta with this structure:
 
 Rules:
 1. Only include fields you're modifying (omit empty maps/arrays)
-2. Entity names and endpoint paths must exist in current structure
+2. entityDeltas/endpointDeltas keys must reference names that ALREADY EXIST in "Current Code Structure" above
 3. Return ONLY the JSON object, no explanation
 4. All field names in camelCase
 5. Types must be valid Go types (string, int, float64, date, timestamp, etc.)
 6. To delete an ENTIRE entity, put its name in the top-level "removeEntities" array. Do NOT express this by listing all of its fields under entityDeltas.<Entity>.removeFields -- that leaves an empty entity behind instead of deleting it.
 7. Only use entityDeltas.<Entity>.removeFields when the entity should still exist afterward, just without that specific field
+8. If the user asks to add a NEW entity/table/resource that is NOT already listed in "Current Code Structure" above (e.g. "add an orders table" when there is no Order entity yet), it MUST go in the top-level "addEntities" array as a full object with "name" and "fields" -- NEVER put a brand-new entity's name as a key under "entityDeltas", since entityDeltas can only reference entities that already exist
 
 Generate the delta:`, string(currentJSON), intent)
 
@@ -144,7 +147,7 @@ func (im *IntentMapper) buildRetryPrompt(intent string, current *Request, lastEr
 Generate ONLY a valid JSON RequestDelta with this structure:
 {
   "entityDeltas": {
-    "EntityName": {
+    "ExistingEntityName": {
       "addFields": [{"name": "fieldName", "type": "string", "required": true}],
       "removeFields": ["fieldToRemove"],
       "modifyFields": {}
@@ -158,7 +161,9 @@ Generate ONLY a valid JSON RequestDelta with this structure:
       "newReturns": "Entity"
     }
   },
-  "addEntities": [],
+  "addEntities": [
+    {"name": "BrandNewEntityName", "fields": [{"name": "id", "type": "uuid", "required": true}, {"name": "fieldName", "type": "string", "required": true}]}
+  ],
   "addEndpoints": [],
   "removeEntities": [],
   "removeEndpoints": []
@@ -166,7 +171,7 @@ Generate ONLY a valid JSON RequestDelta with this structure:
 
 Rules:
 1. Only include fields you're modifying (omit empty maps/arrays)
-2. Entity names and endpoint paths must reference names that already exist in the current structure above -- do not invent new entity/endpoint names to modify, use "addEntities"/"addEndpoints" for genuinely new ones
+2. entityDeltas/endpointDeltas keys must reference names that ALREADY EXIST in the current structure above -- if the entity/endpoint is brand new, it belongs in "addEntities"/"addEndpoints" as a full object instead, NEVER as a key under entityDeltas/endpointDeltas
 3. Return ONLY the JSON object, no explanation, no markdown code fences
 4. All field names in camelCase
 5. Types must be valid Go types (string, int, float64, date, timestamp, etc.)

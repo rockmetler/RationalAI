@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"fmt"
 	"testing"
 )
 
@@ -165,6 +166,29 @@ func TestBuildPrompt(t *testing.T) {
 	}
 
 	t.Log("✓ Prompt building works")
+}
+
+// Regression pin: a live bug report showed Gemma putting a brand-new
+// entity's name as an entityDeltas key (which validateDelta correctly
+// rejects, since it can only reference entities that already exist)
+// instead of using addEntities. Pins that both prompts keep the explicit
+// new-vs-existing guidance and a concrete addEntities example that fixed it.
+func TestBuildPrompt_DisambiguatesNewVsExistingEntities(t *testing.T) {
+	mapper := NewIntentMapper()
+	req := NewRequest("req1", "guitar shop", "guitars")
+	req.AddEntity("Guitar")
+
+	for name, prompt := range map[string]string{
+		"buildPrompt":      mapper.buildPrompt("add an orders table", req),
+		"buildRetryPrompt": mapper.buildRetryPrompt("add an orders table", req, fmt.Errorf("referenced entity does not exist: Orders")),
+	} {
+		if !contains(prompt, "BrandNewEntityName") {
+			t.Errorf("%s: expected a concrete addEntities example, got none", name)
+		}
+		if !contains(prompt, "NEVER") && !contains(prompt, "brand new") {
+			t.Errorf("%s: expected explicit new-vs-existing entity guidance", name)
+		}
+	}
 }
 
 // stubLLMClient returns a canned response per call, in order, and counts calls.
